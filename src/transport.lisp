@@ -92,15 +92,18 @@
       (cffi:foreign-funcall "curl_easy_cleanup" :pointer easy :void)
       (cffi:foreign-funcall "curl_slist_free_all" :pointer headers :void))))
 
+(defun controller-name-p (controller)
+  (and (stringp controller) (<= 1 (length controller) 253)
+       ;; libcurl accepts hexadecimal IPv4 spellings too.
+       (not (cl-ppcre:scan "(?i)\\A(?:0x[0-9a-f]+|[0-9]+)(?:\\.(?:0x[0-9a-f]+|[0-9]+))*\\z" controller))
+       (every (lambda (label) (cl-ppcre:scan "\\A[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\z" label))
+              (uiop:split-string controller :separator "."))))
+
 (defun make-https-transport (controller port ca-file)
   (unless (and (typep port '(integer 1 65535)) (/= port 7071)
                (or (stringp ca-file) (pathnamep ca-file))
                (not (find #\Nul (namestring ca-file))) (uiop:absolute-pathname-p ca-file)
-               (stringp controller) (<= 1 (length controller) 253)
-               ;; libcurl accepts hexadecimal IPv4 spellings too.
-               (not (cl-ppcre:scan "(?i)\\A(?:0x[0-9a-f]+|[0-9]+)(?:\\.(?:0x[0-9a-f]+|[0-9]+))*\\z" controller))
-               (every (lambda (label) (cl-ppcre:scan "\\A[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\z" label))
-                      (uiop:split-string controller :separator ".")))
+               (controller-name-p controller))
     (fail :invalid-profile))
   (ensure-https-backend)
   (let ((host (copy-seq controller)) (ca (copy-seq (namestring ca-file))))

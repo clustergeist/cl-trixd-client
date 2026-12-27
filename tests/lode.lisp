@@ -20,6 +20,10 @@
   (assert (not (find-package :trixd-client)))
   (let ((autolith::*user-init-loading-p* t))
     (autolith:declare-lode :system "trixd" :source (list :file (namestring root))))
+  (asdf:load-asd (merge-pathnames "cl-trixd-client.asd" root))
+  (asdf:load-asd (merge-pathnames "trixd.asd" root))
+  (asdf:load-system "trixd")
+  (setf (symbol-value (find-symbol "*LEGACY-MODE*" :trixd-lode)) t)
   (dotimes (cycle 2)
     (let ((run (autolith::lode-activate "trixd" :registry *registry*)))
       (unwind-protect
@@ -38,5 +42,8 @@
                (load (merge-pathnames "lode-checks.lisp" tests))))
         (assert (null (autolith::lode-deactivate run :registry *registry*)))))
     (assert (null (autolith::tool-registry-tools *registry*)))))
+
+(load (merge-pathnames "lode-settings.lisp" (uiop:pathname-directory-pathname *load-truename*)))
+(load (merge-pathnames "selection.lisp" (uiop:pathname-directory-pathname *load-truename*)))
 
 (format t "~&trixd: local discovery, fixture checks and two activation cycles passed.~%")

@@ -2,6 +2,10 @@
   (:nicknames #:trixd-client #:trixd)
   (:use #:cl)
   (:export #:make-client #:make-broker-client #:broker-client-p #:logout
+           #:load-settings #:reload-settings #:close-settings #:profile-status
+           #:profile-login #:profile-logout #:profile-invoke
+           #:broker-authentication-not-implemented #:broker-adapter
+           #:invalid-ini #:invalid-ini-line
            #:invoke #:operations #:describe-operation #:allowed-p
            #:check-contract #:client-error #:error-kind #:http-status
            #:decode #:encode #:object))
@@ -81,7 +85,7 @@
 (defun json-array-p (value) (and (vectorp value) (not (stringp value))))
 
 (defun safe-data (value &optional reject)
-  "Strip common secret fields from results. Reject them outright in broker requests."
+  "Strip common secret fields from results. Reject them in broker and configured requests."
   (labels ((sensitive () (when reject (fail :credentials)) "[redacted]")
            (visit (v)
              (typecase v
@@ -91,10 +95,16 @@
                              (unless (stringp key) (fail :malformed))
                              (if (cl-ppcre:scan "(?i)password|passwd|secret|token|authorization|cookie|api[-_]?key|private[-_]?key|credential|tpm_sha256" key)
                                  (sensitive)
-                                 (setf (gethash key out) (visit item)))) v)
+                                (setf (gethash (if reject (copy-seq key) key) out) (visit item)))) v)
                   out))
                (string (if (cl-ppcre:scan "(?i)bearer\\s|eyJ[\\w-]+\\.|(password|token|secret|authorization|api[-_]?key)\\s*[:=]|-----BEGIN .*KEY" v)
-                           (sensitive) v))
+                           (sensitive) (if reject (copy-seq v) v)))
                (vector (map 'vector #'visit v))
-               (otherwise v))))
+               ;; Only JSON scalars may bypass traversal. In particular a Lisp
+               ;; list could otherwise encode an unchecked nested JSON array.
+               (otherwise
+                (when (and reject (not (or (integerp v) (floatp v)
+                                           (member v (list t :null yason:true yason:false)))))
+                  (fail :invalid-arguments))
+                v))))
     (visit value)))

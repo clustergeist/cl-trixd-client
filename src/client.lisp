@@ -2,7 +2,7 @@
 
 (defstruct (client (:constructor %client)
                    (:print-object (lambda (c s) (print-unreadable-object (c s :type t)))))
-  transport broker profile allowed audit identity lifetime token deadline
+  transport broker profile allowed audit identity lifetime token deadline elapsed-deadline
   (lock (sb-thread:make-mutex)))
 
 (defun check-allowlist (names)
@@ -43,7 +43,8 @@
 (defun broker-client-p (value) (and (client-p value) (functionp (client-broker value))))
 
 (defun forget-token (client)
-  (setf (client-token client) nil (client-deadline client) nil))
+  (setf (client-token client) nil (client-deadline client) nil
+        (client-elapsed-deadline client) nil))
 
 (defun logout (client)
   "Forget a standalone session locally. Lock broker profiles at the broker."
@@ -65,9 +66,33 @@
           (- (min (+ start lifetime) (+ exp 2208988800)) 30)))
     (error () (fail :malformed))))
 
+;; Linux CLOCK_BOOTTIME is monotonic and includes time spent suspended.
+(cffi:defcstruct boot-timespec (seconds :long) (nanoseconds :long))
+(cffi:defcfun ("clock_gettime" %clock-gettime) :int
+  (clock-id :int) (time :pointer))
+(defconstant +elapsed-units-per-second+ 1000000000)
+
+(defun boottime (&optional (clock-id 7))
+  (handler-case
+      (cffi:with-foreign-object (time '(:struct boot-timespec))
+        (unless (zerop (%clock-gettime clock-id time)) (fail :clock-unavailable))
+        (+ (* +elapsed-units-per-second+
+              (cffi:foreign-slot-value time '(:struct boot-timespec) 'seconds))
+           (cffi:foreign-slot-value time '(:struct boot-timespec) 'nanoseconds)))
+    (client-error (c) (error c))
+    (error () (fail :clock-unavailable))))
+
+;; Keep both the JWT wall deadline and the suspend-inclusive elapsed bound.
+(defvar *wall-clock* #'get-universal-time)
+(defvar *elapsed-clock* #'boottime)
+
+(defun token-expired-p (client)
+  (or (>= (funcall *wall-clock*) (client-deadline client))
+      (>= (funcall *elapsed-clock*) (client-elapsed-deadline client))))
+
 (defun current-token (client)
   (unless (client-token client) (fail :authentication))
-  (when (>= (get-universal-time) (client-deadline client)) (fail :expired))
+  (when (token-expired-p client) (fail :expired))
   (client-token client))
 
 (defun send-request (client op path body &optional authenticated)
@@ -96,11 +121,15 @@
   (forget-token client)
   (let* ((expected (client-identity client)) (node (equal "node" (field expected "kind")))
          (principal (if node (field args "node") (field args "body" "username")))
-         (start (get-universal-time)))
+         (start (funcall *wall-clock*))
+         (elapsed-start (funcall *elapsed-clock*)))
     (unless (and (eq node (equal "auth-node" (endpoint-name op)))
                  (equal principal (field expected "principal"))) (fail :unexpected-authority))
-    (let ((jwt (field (send-request client op path body) "token")))
-      (setf (client-deadline client) (jwt-deadline jwt start (client-lifetime client))
+    (let* ((jwt (field (send-request client op path body) "token"))
+           (deadline (jwt-deadline jwt start (client-lifetime client))))
+      (setf (client-deadline client) deadline
+            (client-elapsed-deadline client)
+            (+ elapsed-start (* (- deadline start) +elapsed-units-per-second+))
             (client-token client) jwt)
       (current-token client)
       ;; The daemon refuses user endpoints (including whoami) to node tokens.

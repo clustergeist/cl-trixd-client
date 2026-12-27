@@ -1,5 +1,20 @@
 (in-package #:cl-trixd-client)
 
+(defmacro without-file-open ((path) &body body)
+  ;; Linux queues IN_OPEN on the watched inode even if the caller closes
+  ;; immediately. Watch a usable file, not a deliberately broken fixture.
+  (let ((fd (gensym)))
+    `(let ((,fd (cffi:foreign-funcall "inotify_init1" :int 0 :int)))
+       (assert (not (minusp ,fd)))
+       (unwind-protect
+            (progn
+              (assert (not (minusp (cffi:foreign-funcall "inotify_add_watch"
+                                                         :int ,fd :string (namestring ,path)
+                                                         :uint #x20 :int))))
+              (multiple-value-prog1 (progn ,@body)
+                (assert (not (sb-sys:wait-until-fd-usable ,fd :input 0 nil)))))
+         (sb-posix:close ,fd)))))
+
 (defun tls-fixture (dir name san)
   (let ((cert (namestring (merge-pathnames (concatenate 'string name ".pem") dir)))
         (key (namestring (merge-pathnames (concatenate 'string name ".key") dir))))
@@ -29,6 +44,8 @@
                      (assert (search "Content-Type: application/json" headers))
                      (loop for byte across (sb-ext:string-to-octets body :external-format :utf-8)
                            do (assert (= byte (read-byte stream)))))
+                   (when (functionp response)
+                     (setf response (funcall response headers)))
                    (unless (eq response :disconnect)
                      (dolist (line response)
                        (write-sequence (sb-ext:string-to-octets line :external-format :utf-8) stream)

@@ -6,6 +6,8 @@
 .env.*
 !.env.example
 *.local.lisp
+trixd.ini
+trixd.sexp
 openapi.json
 trixd-openapi.json
 

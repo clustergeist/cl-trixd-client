@@ -1,6 +1,35 @@
 # trixd sessions and clustergeist-broker
 
-Use `trixd:make-client` in a trusted standalone application or in the trixd backend of `clustergeist-broker`. Use `trixd:make-broker-client` in Autolith. Keep controller credentials, session tokens, login and rotation inside the trusted process. The shared socket adapter belongs to `clustergeist-broker` and is not included here.
+Choose broker mode to keep controller credentials, login, token renewal and TLS trust in Clustergeist Broker. For direct access see [native profiles](README.md#configured-profiles).
+
+## Configured broker
+
+Install the shared Clustergeist Broker systems `clustergeist-broker` and `clustergeist-integrations/trixd` in the ASDF source registry. Load the [client library](README.md#install-the-library). Use the actual, unlocked broker profile name in both `:default-profile` and `:profiles`. For example, put this in the private `trixd.sexp`:
+
+```lisp
+(:auth (:mode :broker :default-profile "production")
+ :mode :read
+ :profiles ((:production :allow ("whoami" "health" "plugins"))))
+```
+
+Use a trusted audit callback such as the [example](README.md#use-the-library):
+
+```lisp
+(asdf:load-system "cl-trixd-client/broker")
+(defparameter *profiles*
+  (trixd:load-settings (merge-pathnames ".config/trixd/trixd.sexp" (user-homedir-pathname))
+                       :audit #'record-event :broker (trixd:broker-adapter)))
+(trixd:profile-status *profiles*)
+(trixd:profile-invoke *profiles* "whoami")
+(trixd:profile-invoke *profiles* "plugins")
+(trixd:close-settings *profiles*)
+```
+
+Connect through `/run/clustergeist-broker/broker.sock` for requests. Unlock and lock via the separate operator channel. The broker handles HTTP, not Lisp operation names. Verify the actual account with `whoami` and use an upstream read-only account for inventory. Check an allowed read, a denied write and a locked profile before deployment. Test the local adapter with `(asdf:test-system "cl-trixd-client/broker")` and the shared bridge with `(asdf:test-system "clustergeist-integrations/trixd-tests")`.
+
+Without a callback, catch `trixd:broker-authentication-not-implemented` during settings load or reload. For a configured adapter check `trixd:error-kind` for `:broker-locked`, `:broker-unavailable`, `:broker-authentication`, `:broker-filtered`, `:broker-transport` or `:broker-error`. For upstream HTTP errors check `trixd:http-status`. Even a socket failure can follow submission. Reconcile writes before retrying. No broker error causes a native login or automatic replay.
+
+To migrate from manual registration, replace aliases such as `east` below with the actual name `production`, deactivate the legacy Lode, then activate the configured Lode with the broker callback. Verify status and `whoami` before use. Never mix manual registrations and configured profiles. Native audit events report `profile` and `controller` separately. Configured broker events identify the actual broker profile. Audit callbacks run under the registry gate and must not re-enter the registry.
 
 ## Operation callback
 
