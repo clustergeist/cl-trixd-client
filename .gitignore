@@ -1,2 +1,21 @@
 .agent-docs/
 /upstream/
+
+# Local configuration and controller snapshots
+.env
+.env.*
+!.env.example
+*.local.lisp
+openapi.json
+trixd-openapi.json
+
+# Credentials and TLS material
+.credentials*
+credentials.*
+.secrets/
+secrets/
+*.key
+*.pem
+*.crt
+*.p12
+*.pfx

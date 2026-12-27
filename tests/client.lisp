@@ -199,8 +199,8 @@
     (expect-error :malformed (tasks client))))
 
 (defun run-tests ()
-  (let ((file (or (uiop:getenv "TRIXD_OPENAPI")
-                  (asdf:system-relative-pathname "cl-trixd-client" ".agent-docs/trixd-openapi.json"))))
+  (let ((file (or (uiop:getenvp "TRIXD_OPENAPI")
+                  (error "Set TRIXD_OPENAPI to the pinned OpenAPI snapshot path."))))
     (expect-error :contract-drift (check-contract (asdf:system-relative-pathname "cl-trixd-client" "cl-trixd-client.asd")))
     (test-endpoints file (test-contract file))
     (test-session file))
