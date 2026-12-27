@@ -1,33 +1,42 @@
 # cl-trixd-client
 
-Use Common Lisp to inspect and administer a [TrinityX](https://github.com/clustervision/trinityX) cluster through its trixd daemon. The library covers all 83 operations on 61 paths in trixd OpenAPI `1.0.1795686929`, including native Slurm drain and resume. For [Autolith](https://autolith.rocks/) tools, skip to [the lode](#autolith-lode).
+`cl-trixd-client` is a Common Lisp client for `trixd`, the [TrinityX](https://github.com/clustervision/trinityX) cluster management daemon. Use it to inspect plugins, list tasks or drain and resume Slurm nodes through the daemon. The included [Autolith](https://github.com/lambda-symbolics/autolith) Lode exposes operations as conversation tools.
 
-Choose [native HTTPS profiles](#configured-profiles) in a trusted process or delegate authentication to [Clustergeist Broker](BROKER.md). Use the low-level Lisp API for custom transports, node proof or service accounts. You can inspect the API and try the callback example offline.
+For Lisp, start with [Install the library](#install-the-library). For Autolith, skip to [Autolith Lode](#autolith-lode). You can try both offline without credentials.
+
+## Version support
+
+The [bindings](src/api.lisp) cover 83 operations on 61 paths in the trixd OpenAPI snapshot `1.0.1795686929` used to generate them. For direct HTTPS access, ask your operator for the exact `/api/v1/openapi.json` snapshot and confirm the controller supports that API and the plugins you need. The client checks the [local snapshot](#contract-and-tests) before connecting. Other revisions require reviewing and regenerating the bindings.
 
 ## Install the library
 
-Use Linux and SBCL with ASDF. For direct HTTPS or the TLS tests, install `libcurl.so.4` built with OpenSSL 3. For all interfaces, install Yason with duplicate-key detection, CL-PPCRE, QURI, CFFI, CL-BASE64 and Ironclad in your ASDF environment. With Quicklisp, evaluate:
+On Linux, install Git, SBCL with ASDF and [Quicklisp](https://www.quicklisp.org/beta/). For native HTTPS, also install `libcurl.so.4` built with OpenSSL 3. From a shell:
 
-```lisp
-(ql:quickload '("yason" "cl-ppcre" "quri" "cffi" "cl-base64" "ironclad"))
+```sh
+git clone https://github.com/clustergeist/cl-trixd-client.git
+cd cl-trixd-client
+ulimit -c 0
+sbcl
 ```
 
-Start SBCL in the directory containing `cl-trixd-client.asd`. Load the system and check the operation count:
+In the REPL, load Quicklisp if needed with `(load "~/quicklisp/setup.lisp")` for the default installation. Load the checkout and inspect a Slurm operation without running it:
 
 ```lisp
 (require :asdf)
 (asdf:load-asd (truename "cl-trixd-client.asd"))
-(asdf:load-system "cl-trixd-client")
+(ql:quickload "cl-trixd-client")
 (length (trixd:operations)) ; 83
 (trixd:operations "slurm")
 (trixd:encode (trixd:describe-operation "slurm-drain"))
 ```
 
-Look for `POST`, access `operator`, and required fields `names` and `reason`. See [all bindings](src/api.lisp) for the operation names, paths and body fields.
+Expect `83`, a list including `"slurm-drain"` and `"slurm-resume"`, then JSON describing a `POST` with `operator` access and required fields `names` and `reason`.
+
+If ASDF can already find Yason with duplicate-key detection, CL-PPCRE, QURI, CFFI, CL-BASE64, Ironclad and SB-POSIX, use `(asdf:load-system "cl-trixd-client")` instead of Quicklisp.
 
 ## Use the library
 
-Try a read with a local callback. This example only answers `health` and prints one audit event per call.
+Try a health check with a local callback in place of a broker. The callback receives the profile name, operation name and decoded arguments. Here it returns a sample response. Expect one audit event on the trace stream and `"ok"` as the result.
 
 ```lisp
 (defun record-event (event)
@@ -46,32 +55,29 @@ Try a read with a local callback. This example only answers `health` and prints 
 
 ## Configured profiles
 
-For standalone Lisp, create `~/.config/trixd/trixd.sexp`. For configured Autolith use `trixd.sexp` beside the global `init.lisp`. Select one authentication mode per file. For [broker mode](BROKER.md#configured-broker), skip native setup.
+Use a profile to reuse connection settings across calls. Choose one authentication method per `trixd.sexp`: `:native` for a local password file or `:broker` for a [trusted callback](#broker-integration). For a direct connection without a profile, skip to [Direct HTTPS](#direct-https).
 
-For a **new** native profile, run in a shell before starting Lisp:
+For a new native profile, prepare the files in a shell:
 
 ```sh
-ulimit -c 0
 umask 077
 mkdir -p ~/.config/trixd/lab
-chmod 700 ~/.config/trixd/lab
 touch ~/.config/trixd/trixd.sexp ~/.config/trixd/lab/trixd.ini
-chmod 600 ~/.config/trixd/trixd.sexp ~/.config/trixd/lab/trixd.ini
 ```
 
-Use files you own (0600 or 0400), with no symlinks in either path. Every ancestor, including your home, must belong to root or your effective user and deny group and other writes. Use 0700 for the INI directory. Both files have a 64 KiB UTF-8 limit.
+Use files you own (0600 or 0400, UTF-8, at most 64 KiB each) and a 0700 INI directory you own. Use paths without symlinks. Every ancestor must belong to root or your effective user, with no special permission bits or group or other write access.
 
-Put this in `trixd.sexp`:
+Put this in `~/.config/trixd/trixd.sexp`:
 
 ```lisp
 (:auth (:mode :native :default-profile "lab")
  :mode :read
- :profiles ((:lab :allow ("whoami" "health" "version" "plugins" "tasks"))))
+ :profiles ((:lab :allow ("whoami" "plugins" "tasks"))))
 ```
 
-Use lowercase profile names matching `[a-z0-9][a-z0-9._-]{0,63}` except `reset`. Omit `:profiles` to declare only the default. To override the native INI directory add `:directory "/absolute/path"` alongside `:allow`. Without `:allow` use `whoami`, `health`, `version` and `plugins`. Specify `:allow ()` for no operations. Top-level `:mode` (`:read` or `:write`) expresses intent. Grant operations explicitly, even for writes. Configured profiles reject login operations, forwarding and credential-bearing arguments.
+**Top-level `:mode` records intent only.** Even in `:read`, an allowed write can run. Use `:allow` to restrict operations locally and a read-only account to enforce read access on the controller. The only intents are `:read` and `:write`. Without `:allow` the profile permits `whoami`, `health`, `version` and `plugins`. Configured profiles exclude login and forwarding operations.
 
-Edit `~/.config/trixd/lab/trixd.ini` privately. Substitute the controller DNS name, trusted CA, [pinned snapshot](#contract-and-tests), expected user identity and password. Use a least-privilege account. Anyone with access to this file can read the password.
+Use a trusted standalone Lisp process for native authentication. Edit `~/.config/trixd/lab/trixd.ini` privately. Replace the example values with the exact DNS name on the controller certificate, absolute paths to the CA and [snapshot](#contract-and-tests), and your account details. The file contains the password in plaintext.
 
 ```ini
 [API]
@@ -84,28 +90,30 @@ PASSWORD=<enter locally>
 ROLE=reader
 ```
 
-Enter the password literally after the first `=`. Spaces, quotes, `#`, `;` and further `=` characters are part of it. Use separate lines for comments starting with `;` or `#`. Optional identity defaults are `ROLE=reader`, `SOURCE=local`, `ISSUER=trixd`, `ROOTUS=false`. Use `true` or `false` for `ROOTUS`. Port 7070 is the default, 7071 is excluded.
+Enter the password literally after `PASSWORD=`. Spaces and quotes count as part of it. The default port is 7070. Port 7071 is excluded. Match the account's identity by overriding `ROLE=reader`, `SOURCE=local`, `ISSUER=trixd` and `ROOTUS=false` as needed.
 
-Use an approved audit sink in place of the example `record-event`. Check status offline, then compare the verified identity before reading tasks:
+In Lisp, replace `record-event` from [Use the library](#use-the-library) with your site's audit function. Check for profile `lab`, authentication `:native` and the three allowed operations before connecting:
 
 ```lisp
 (defparameter *profiles*
   (trixd:load-settings (merge-pathnames ".config/trixd/trixd.sexp" (user-homedir-pathname))
                        :audit #'record-event))
 (trixd:profile-status *profiles*)
-(trixd:profile-login *profiles* :profile "lab")
-(trixd:profile-invoke *profiles* "whoami")
+```
+
+Status is offline. Sign in and check the returned identity before requesting up to ten tasks. Close the registry when finished.
+
+```lisp
+(trixd:profile-login *profiles*)
 (trixd:profile-invoke *profiles* "tasks" :arguments (trixd:object "limit" 10))
-(trixd:profile-logout *profiles*)
 (trixd:close-settings *profiles*)
 ```
 
-The first protected call on a new native profile can log in automatically. After logout, expiry, 401 or a failed login, use `profile-login` explicitly. Public requests need the INI for transport settings but send no bearer. Native sessions keep tokens in memory only. Session expiry uses both the JWT wall-clock deadline and Linux `CLOCK_BOOTTIME`, which includes suspend time. Disable process dumps and request tracing. Build saved Lisp images only in a fresh process that has never handled credentials or sessions. Logout and garbage collection cannot guarantee erasure.
+The first protected call can sign in automatically. After logout, expiry or `:re-login-required`, call `profile-login` explicitly. To rotate credentials, replace the INI atomically and call `(trixd:reload-settings *profiles*)` on the open registry. Reload validates `trixd.sexp` only. On success, sign in again to check the new INI. On validation failure the previous settings still apply.
 
-For rotation, replace the INI atomically with a private file, then call `(trixd:reload-settings *profiles*)` before closing the registry. Until reload completes the old token may still be in use. After a successful reload, sign in again for existing native profiles. Revoke old tokens separately at the controller. To switch modes, edit `:auth`, reload, inspect status and verify `whoami`. Supply the broker callback at initial load if switching to broker. On reload failure inspect `profile-status`, correct the file and retry reload. The old generation is still active. Pass its `:generation` to a call to reject a concurrent settings change. Check for outstanding effects before repeating any write.
+## Direct HTTPS
 
-## Low-level Lisp API
-For a direct session, obtain the controller DNS name, absolute CA file path, expected account identity and [pinned snapshot](#contract-and-tests). Replace the example values. Supply the password at runtime from a trusted source and use an approved audit sink in place of `record-event`.
+To supply credentials at runtime in a trusted process, use `make-client`. Replace the controller with the exact DNS name on its certificate and supply absolute paths to your CA and [snapshot](#contract-and-tests). This example assumes a local user with role `reader`. Supply the username and password from a trusted source and replace `record-event` from [Use the library](#use-the-library) with your site's audit function.
 
 ```lisp
 (defun read-inventory (username password)
@@ -120,29 +128,19 @@ For a direct session, obtain the controller DNS name, absolute CA file path, exp
       (trixd:logout client))))
 ```
 
-Inspect the `plugins` vector for each plugin's `name` and `state`. The default allowlist is `auth-token`, `whoami`, `health`, `version` and `plugins`. Pass `:allow` with a list of operation names to replace it. Include the login operation when required. Set the expected role to match the account. The controller decides access.
+At login and before protected user requests, the client checks `whoami` against the expected identity. Inspect `name` and `state` in each element of the returned plugin vector. For other account types and session lifetimes, see [Direct sessions](BROKER.md#direct-sessions).
 
-For example, with an authenticated operator client that permits both operations, drain nodes for maintenance, then resume them separately when ready. Both calls change cluster state through trixd.
+## Autolith Lode
 
-```lisp
-(trixd:slurm-drain client :names #("node001") :reason "hardware maintenance")
+For offline discovery, use Git and Autolith 0.81.2 on Linux with the [library dependencies](#install-the-library) available to Autolith's ASDF. Clone the repository and print the checkout path:
+
+```sh
+git clone https://github.com/clustergeist/cl-trixd-client.git
+cd cl-trixd-client
+pwd
 ```
 
-```lisp
-(trixd:slurm-resume client :names #("node001"))
-```
-
-Use Lisp keywords for path, query and body fields. Replace underscores with hyphens, as in `(trixd:services-request client :request-id id)`. Use vectors for arrays, `trixd:object` for string-keyed objects and `yason:true` and `yason:false` for booleans. Omit optional keywords or pass `nil` to leave them out.
-
-Pass `:null` to send JSON null in a nullable body field. For nullable query parameters (`nodes` and `detail` on `prometheus-list-hw-rules`, `backend` on `ha-gate-status`), pass `:null` to omit the parameter from both HTTPS and broker requests. Use an empty string to send an explicit empty value.
-
-For dynamic calls, pass the operation name and a decoded object to `trixd:invoke`. Use the original JSON names and nest body fields under `body`. For example, `(trixd:invoke client "tasks" (trixd:object "limit" 10))` is equivalent to `(trixd:tasks client :limit 10)`. For Luna forwarding pass a relative `:rest` path, optional `:query` object and optional JSON `:body`.
-
-Handle `trixd:client-error` with `trixd:error-kind` and `trixd:http-status`. A timeout, audit failure or lost response can occur after a write. Check actual state before retrying. For accepted work, record the controller and request ID.
-
-## Autolith lode
-
-Use Autolith 0.81.2 with the library dependencies above. For configured activation, put [your settings](#configured-profiles) in `$XDG_CONFIG_HOME/autolith/trixd.sexp` (default `~/.config/autolith/trixd.sexp`). In your global `init.lisp`, substitute the absolute checkout directory including its trailing slash. Define `record-event` as in [the library example](#use-the-library) or use your approved audit sink.
+In your global `init.lisp` under `$XDG_CONFIG_HOME/autolith/` (default `~/.config/autolith/`), substitute the absolute directory including the trailing slash:
 
 ```lisp
 (let ((root #P"/absolute/path/cl-trixd-client/"))
@@ -152,35 +150,45 @@ Use Autolith 0.81.2 with the library dependencies above. For configured activati
   (autolith:declare-lode :system "trixd" :source (list :file (namestring root))))
 ```
 
-Then select configured activation before startup completes:
+Restart Autolith and enter `(lode.install :system "trixd")`. Ask Autolith to list Slurm operations with `trixd.slurm` and `help=true`. Expect `slurm-drain` and `slurm-resume` among the names. In this default mode you can inspect operations without a profile. To run one, register a [broker client](BROKER.md#operation-callback).
+
+### Broker integration
+
+Native profiles read passwords and hold bearer tokens in the Lisp process. To keep credentials outside Autolith, use a broker callback. **The optional [Clustergeist Broker](https://github.com/clustergeist/clustergeist-broker) adapter requires `clustergeist-integrations/trixd`, which neither repository supplies.** For a site with that system installed, see [Configured broker](BROKER.md#configured-broker). Otherwise supply your own trusted callback following the interface in [Use the library](#use-the-library). For standalone Lisp pass it as `:broker` to `trixd:load-settings`.
+
+### Configure the Lode
+
+For profile selection in Autolith, put a private `trixd.sexp` beside `init.lisp` using the [profile file permissions](#configured-profiles). For broker authentication, replace `lab` in both places with the actual broker profile name:
 
 ```lisp
-(setf trixd-lode:*legacy-mode* nil
-      trixd-lode:*audit* #'record-event)
+(:auth (:mode :broker :default-profile "lab")
+ :mode :read
+ :profiles ((:lab :allow ("whoami" "plugins" "tasks"))))
 ```
 
-For [broker support](BROKER.md#configured-broker), also load `cl-trixd-client/broker` and set `(setf trixd-lode:*broker* (trixd:broker-adapter))` before activation. Restart Autolith. Missing or invalid configured settings prevent activation.
+After loading `trixd` in `init.lisp`, set `trixd-lode:*legacy-mode*` to `nil`, `trixd-lode:*audit*` to your audit function and `trixd-lode:*broker*` to your callback.
 
-Use `(trixd-status)` to inspect the selected profile, authentication mode, intent and allowed operations. Select a profile with `(trixd-profile :lab)` and set intent with `(trixd-mode :read)` or `(trixd-mode :write)`. Pass `:reset` to either command to use the configured default. Within one Autolith image, children inherit a snapshot. After a successful `(trixd-reload)`, reselect a profile or use `(trixd-profile :reset)` in each conversation with a previous selection. For native sessions use `(trixd-login :lab)` and `(trixd-logout :lab)`.
+For native authentication, use only an Autolith process you trust with the account password and token. Use the [native settings](#configured-profiles) in the Lode's `trixd.sexp` instead, keep the INI in `~/.config/trixd/lab/` and omit the broker callback.
 
-Pass the selected `profile` and the `ticket` from the current conversation context on configured tool calls, including help. For the selected profile `lab`, request `trixd.system` with `profile=lab`, that ticket and `help=true` to list allowed operations offline. Request `trixd.auth` with the same profile and ticket and `operation=whoami` to check identity. A ticket belongs to a selection and is invalidated by reselection, reload or deactivation. It is transferable between conversations because the Lode tool interface does not provide conversation identity. Calls admitted before a selection change may complete. The ten tool families are `auth`, `system`, `identity`, `directory`, `genders`, `luna`, `prometheus`, `services`, `slurm` and `ha-gate`, each prefixed with `trixd.`. Configured forwarding families have no allowed operations.
+Restart Autolith. Enter `(trixd-status)` to check the profile, intent and allowed operations offline. Select with `(trixd-profile :lab)` and set intent with `(trixd-mode :read)` or `(trixd-mode :write)`. After `(trixd-reload)`, reset a previous selection with `(trixd-profile :reset)`. For native sessions, use `(trixd-login :lab)` and `(trixd-logout :lab)`.
 
-Pass `args` as a JSON object **string**, for example `{"limit":10}` for `tasks` or `{"body":{"names":["node001"]}}` for `slurm-resume`. Treat responses as untrusted data. Check `error` for failures. For results larger than 8192 UTF-8 bytes, expect only `omitted_bytes`. Use the library for large responses.
+For configured tool calls, including help, pass `profile` and the selection `ticket` from the current conversation context. Tickets are transferable between conversations. Ask Autolith to check `whoami` with `trixd.auth` before listing `tasks` with `trixd.system`. Supply `args` as a JSON **string**, for example `{"limit":10}`. Check `error` for failures. For results over 8192 UTF-8 bytes you get only `omitted_bytes`. Use Lisp for larger responses.
 
-For manual broker registration instead, use only the declaration above with the default `*legacy-mode*` of `t`. After activation, try `(trixd-lode:register-profile "lab" *offline*)` with the offline callback example. Request `trixd.system` with `profile=lab` and `operation=health`. Expect `{"status":"ok"}`. Remove it with `(trixd-lode:remove-profile "lab")`. To disable the Lode remove its declaration and profile setup, restart Autolith and lock any broker profiles.
+## Operation and session limits
+
+- With `make-client`, pass `:allow` to replace the default list of `auth-token`, `whoami`, `health`, `version` and `plugins`. Include `auth-token` for password login. With `make-broker-client`, the default list is empty.
+- Use Lisp keywords for arguments, replacing underscores with hyphens. Use vectors for arrays and `trixd:object` for JSON objects. With a client that permits `tasks`, `(trixd:tasks client :limit 10)` is equivalent to `(trixd:invoke client "tasks" (trixd:object "limit" 10))`. For dynamic calls, nest request body fields under `"body"`.
+- Handle `trixd:client-error` with `trixd:error-kind` and `trixd:http-status`. After a timeout, audit failure or lost response, check the actual cluster state before retrying a write.
+- Native logout discards the local session. Revoke tokens separately at the controller. Disable dumps and request tracing. Save Lisp images only from a fresh process that has never handled credentials.
 
 ## Contract and tests
 
-Use the exact UTF-8 `/api/v1/openapi.json` snapshot for `1.0.1795686929`, SHA-256 `f2d8ef9e1e3ad67d893182728c7cd1aefdd532a78b406058c655b1417c34b3cb`. Obtain it separately from the operator. The specification declares GPL-3.0-or-later. At direct client creation the library checks the local digest and revision. Verify the deployed version and plugin inventory separately on each controller.
-
-Set `TRIXD_OPENAPI` to the absolute snapshot path before starting SBCL. Install `usocket`, `cl+ssl`, `sb-posix` and the `openssl` executable. After loading the library run:
+Check the unmodified snapshot against the [pinned SHA-256](src/operations.lisp): `f2d8ef9e1e3ad67d893182728c7cd1aefdd532a78b406058c655b1417c34b3cb`. Set `TRIXD_OPENAPI` to its absolute path before starting SBCL. For the full library suite, install `usocket`, `cl+ssl`, the OpenSSL executable and the native HTTPS dependencies. Use a private `/run/user/<uid>` directory. After loading the library, run:
 
 ```lisp
 (asdf:test-system "cl-trixd-client")
 ```
 
-Expect 83 operations, profiles, sessions, broker, evidence and HTTPS to pass. Use a private Linux runtime directory at `/run/user/<uid>` for the test fixtures. Tests use temporary certificates and a loopback server. For the Lode, evaluate `(load "tests/lode.lisp")` from the project root in a fresh Autolith worker without the client loaded. To check a native-only saved image with ASDF dependencies installed, use a fresh shell with `ulimit -c 0`, run `sbcl --script tests/image.lisp /private/path/test.core` with an unused output path and start it with `sbcl --core /private/path/test.core`.
+Expect a pass report for 83 operations, profiles, sessions, broker callbacks, evidence and loopback HTTPS. For offline Lode checks, evaluate `(load "tests/lode.lisp")` from the checkout in a fresh Autolith worker before loading the client.
 
-With the optional broker systems in your ASDF source registry, load `tests/lode-broker.lisp` after `tests/lode.lisp` to exercise the shared adapter with a simulated broker.
-
-For another version, review the spec changes, update the [pin and validation](src/operations.lisp), regenerate [api.lisp](src/api.lisp) with `api-source` in [the contract tests](tests/contract.lisp), and check the generated diff and examples.
+To target another snapshot, review the API changes, update the revision and digest, and regenerate [src/api.lisp](src/api.lisp) with `api-source` in [tests/contract.lisp](tests/contract.lisp). Review the diff and update the contract tests for the new paths and operations.
