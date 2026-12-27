@@ -19,14 +19,10 @@
   :perform (asdf:test-op (op system)
              (declare (ignore op system))
              (uiop:symbol-call :cl-trixd-client :run-broker-tests)))
-(asdf:defsystem "cl-trixd-client/evidence"
-  :description "Offline task, audit and alert analysis"
-  :depends-on ("cl-trixd-client")
-  :components ((:file "src/evidence")))
 (asdf:defsystem "cl-trixd-client/tests"
-  :depends-on ("cl-trixd-client/evidence" "usocket" "cl+ssl" "sb-posix")
+  :depends-on ("cl-trixd-client" "usocket" "cl+ssl" "sb-posix")
   :serial t
-  :components ((:file "tests/transport") (:file "tests/evidence")
+  :components ((:file "tests/transport") (:file "tests/evidence-helpers") (:file "tests/evidence")
                (:file "tests/contract") (:file "tests/client") (:file "tests/files")
                (:file "tests/profiles") (:file "tests/sessions"))
   :perform (asdf:test-op (op system)

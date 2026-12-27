@@ -138,7 +138,7 @@ Pass `:null` to send JSON null in a nullable body field. For nullable query para
 
 For dynamic calls, pass the operation name and a decoded object to `trixd:invoke`. Use the original JSON names and nest body fields under `body`. For example, `(trixd:invoke client "tasks" (trixd:object "limit" 10))` is equivalent to `(trixd:tasks client :limit 10)`. For Luna forwarding pass a relative `:rest` path, optional `:query` object and optional JSON `:body`.
 
-Handle `trixd:client-error` with `trixd:error-kind` and `trixd:http-status`. A timeout, audit failure or lost response can occur after a write. Check actual state before retrying. For accepted work, record the controller and request ID. See [offline evidence](EVIDENCE.md) for task, audit and alert analysis.
+Handle `trixd:client-error` with `trixd:error-kind` and `trixd:http-status`. A timeout, audit failure or lost response can occur after a write. Check actual state before retrying. For accepted work, record the controller and request ID.
 
 ## Autolith lode
 

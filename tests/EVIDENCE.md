@@ -1,6 +1,6 @@
 # Offline evidence
 
-Load the optional system with `(asdf:load-system "cl-trixd-client/evidence")`. Pass decoded response objects to the helpers below. Use sanitised evidence and treat returned observations as read-only. These functions perform no I/O.
+The test system loads these offline helpers from `tests/evidence-helpers.lisp`. Pass decoded response objects to the helpers below. Use sanitised evidence and treat returned observations as read-only. These functions perform no I/O.
 
 ## Task and audit
 

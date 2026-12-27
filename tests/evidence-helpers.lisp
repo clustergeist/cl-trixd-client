@@ -148,5 +148,3 @@
   (vector (alert-source "prometheus" prometheus "alerts" '("firing" "pending") instance)
           (alert-source "alertmanager-fixture" alertmanager "alerts" '("active" "suppressed") instance)
           (alert-source "alertx-history-fixture" history "events" '("firing" "resolved") instance)))
-
-(export '(task-evidence correlate-audit compare-rules investigate-alert))
