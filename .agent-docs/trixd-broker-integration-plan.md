@@ -40,9 +40,10 @@ Reference source: `upstream/trixd/trixd/core/replication/tables.py`, [Luna secre
 
 ### Authentication mapping
 
-The inspected local trixd issues user tokens from ini or local/PAM/LDAP credentials. Broker-managed user login covers that login path, but does not establish node identity: node authentication separately requires a known Luna node and, when enforced, a matching TPM measurement, or otherwise an appropriate credential. Node tokens must stay broker-side. Determine whether node-scoped use is required and, if so, design broker-managed node authentication rather than exposing tokens.
+The inspected local trixd issues user tokens from ini or local/PAM/LDAP credentials. Generic broker password login supports the two-field user login and retains the token, but does not verify the expected principal or establish node identity. Test `/auth/whoami` against the configured identity and authorization. Trixd node authentication separately requires a known Luna node and, when enforced, a matching TPM measurement, or otherwise an appropriate credential. The generic login cannot express that exchange. Determine whether node-scoped use is required and, if so, design broker-managed node authentication rather than exposing tokens. Luna's own TPM endpoint is a separate protocol and must not be assumed interchangeable.
 
 For Luna, a verified non-root trixd user may be mapped to a person. The server can obtain that person's Luna token from its home/cache, a same-name Luna configuration or a configured delegate. If those paths are unavailable, explicit personal Luna sign-in is needed. Broker user login alone does not guarantee Luna access; test each profile with the intended identity and authorization, without silently substituting root. The existing client's broker path blocks the explicit sign-in exchange, so determine how to support it with broker-held credentials if required. Validate all of this against the pinned daemon version and a live controlled system.
+
 ## 3. Specify and implement broker-side request secrets
 
 Broker-managed trixd login keeps the enrolled username and password and resulting token on the broker side. Other operations need different secrets in request bodies, including BMC and Redfish passwords and user password creation or changes.
