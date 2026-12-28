@@ -25,7 +25,10 @@
     (assert (gethash "error" (run "slurm" "slurm-drain")))
     (assert (zerop calls))
     (assert (gethash "partial" (run "system" "tasks")))
-    (assert (plusp (gethash "omitted_bytes" (run "system" "health"))))
+    (assert (equal (make-string 9000 :initial-element #\x)
+                   (gethash "status"
+                            (argo:json-decode
+                             (trixd-lode::invoke "system" (argo:json-object "operation" "health" "profile" "lab"))))))
     (assert (gethash "ok" (run "slurm" "slurm-resume" "{\"body\":{\"names\":[\"n1\"]}}")))
     (assert (= 3 calls))
     (trixd-lode:remove-profile "lab")

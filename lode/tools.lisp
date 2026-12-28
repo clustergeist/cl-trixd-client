@@ -118,9 +118,7 @@
   (unless (valid-arguments-p arguments)
     (return-from invoke "{\"error\":\"invalid-arguments\"}"))
   (handler-case
-      (let* ((text (trixd:encode (dispatch family arguments)))
-             (size (length (sb-ext:string-to-octets text :external-format :utf-8))))
-        (if (<= size 8192) text (trixd:encode (trixd:object "omitted_bytes" size))))
+      (trixd:encode (dispatch family arguments))
     (trixd:client-error (c)
       (trixd:encode (trixd:object "error" (string-downcase (trixd:error-kind c))
                                  "status" (or (trixd:http-status c) :null))))))

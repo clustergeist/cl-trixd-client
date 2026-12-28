@@ -172,7 +172,7 @@ For native authentication, use only an Autolith process you trust with the accou
 
 Restart Autolith. Enter `(trixd-status)` to check the profile, intent and allowed operations offline. Select with `(trixd-profile :lab)` and set intent with `(trixd-mode :read)` or `(trixd-mode :write)`. After `(trixd-reload)`, reset a previous selection with `(trixd-profile :reset)`. For native sessions, use `(trixd-login :lab)` and `(trixd-logout :lab)`.
 
-For configured tool calls, including help, pass `profile` and the selection `ticket` from the current conversation context. Tickets are transferable between conversations. Ask Autolith to check `whoami` with `trixd.auth` before listing `tasks` with `trixd.system`. Supply `args` as a JSON **string**, for example `{"limit":10}`. Check `error` for failures. For results over 8192 UTF-8 bytes you get only `omitted_bytes`. Use Lisp for larger responses.
+For configured tool calls, including help, pass `profile` and the selection `ticket` from the current conversation context. Tickets are transferable between conversations. Ask Autolith to check `whoami` with `trixd.auth` before listing `tasks` with `trixd.system`. Supply `args` as a JSON **string**, for example `{"limit":10}`. Check `error` for failures. Autolith limits displayed tool results to 8000 characters and may provide a context URI for the full result.
 
 ## Operation and session limits
 
