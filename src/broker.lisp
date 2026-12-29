@@ -24,7 +24,7 @@
                            (string-trim '(#\Space #\Tab)
                                         (subseq content-type 0 (position #\; content-type))))))
          (json-p (and media-type (or (member media-type '("application/json" "text/json") :test #'equal)
-                                     (uiop:string-suffix-p "+json" media-type)))))
+                                     (uiop:string-suffix-p media-type "+json")))))
     (cond ((and forward (zerop (length bytes))) :null)
           ((or (not forward) json-p) (decode text))
           (media-type text)
@@ -50,7 +50,7 @@ Return the response, filtered flag and upstream status as multiple values."
               (clustergeist-broker:broker-error (condition)
                 (let ((code (clustergeist-broker:broker-error-code condition)))
                   (fail (if (and write-p
-                                 (not (member code '("invalid-request" "invalid-origin"
+                                 (not (member code '("invalid-request" "invalid-origin" "invalid-profile"
                                                      "conflicting-header" "busy" "auth_failed") :test #'equal)))
                             :broker-ambiguous-write
                             (broker-failure-kind code)))))

@@ -81,7 +81,7 @@
 
 (defun secret-locations (body references)
   (let ((locations (make-hash-table :test #'eq)) (seen (make-hash-table :test #'equal)))
-    (unless (listp references) (invalid))
+    (unless (handler-case (integerp (list-length references)) (type-error () nil)) (invalid))
     (dolist (reference references)
       (unless (and (consp reference) (stringp (car reference)) (stringp (cdr reference))
                    (plusp (length (cdr reference))) (plusp (length (car reference)))

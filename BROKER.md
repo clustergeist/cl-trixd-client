@@ -35,7 +35,7 @@ To migrate from manual registration, replace aliases such as `east` below with t
 
 Supply a function accepting the broker profile name, operation name and decoded JSON argument object. When body-secret references are present, the callback receives a fourth argument: an alist of JSON pointers to provisioned secret names. Return the decoded result as the first value, optionally the broker's `filtered` flag as the second and the HTTP status as the third. For a refusal, signal `trixd:client-error` with a fixed keyword `:kind` and optionally a numeric `:status`.
 
-After lode activation, pass your adapter function and audit sink to a registration function like this:
+After legacy Lode activation, pass your adapter function and audit sink to a registration function like this:
 
 ```lisp
 (defun register-east (call audit)

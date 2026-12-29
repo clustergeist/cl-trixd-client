@@ -1,0 +1,17 @@
+# Real-broker Lode pipeline test
+
+This optional integration test runs a scripted Autolith agent through the Lode, client adapter, real broker and a local HTTPS upstream. It checks body-secret injection and response filtering, then locks a profile during a held write and checks the ambiguous-write result and single upstream request. It uses synthetic credentials only.
+
+Run from the project root in a fresh Autolith Lisp worker:
+
+```lisp
+(load "tests/lode-real-broker-pipeline.lisp")
+```
+
+For Autolith's `lisp.eval` tool, choose a new worker with `repl: "trixd-real-broker"` and pass `forms: ["(load \"tests/lode-real-broker-pipeline.lisp\")"]`. Run from the project workspace.
+
+A successful run prints `REAL BROKER AGENT PIPELINE PASSED` and returns `T`. The runner is separate from the normal ASDF test suites.
+
+Prerequisites: a sibling `../clustergeist-broker` checkout with its ASDF dependencies available, the Autolith runtime and its dependencies, SBCL on Linux, `openssl`, `mktemp`, `libssl.so.3`, a writable `/run/user/<uid>` and `/tmp`, and permission to create local Unix and loopback TCP sockets. The sibling checkout supplies `tests/broker-fixture.lisp`. The test creates temporary certificates, sockets and settings and removes them on completion. Use a fresh worker because the fixture temporarily redefines a broker test helper.
+
+Verified with sibling broker revision `40f8ee8f0b351a855d7c1b44f4df89c013244373`. Check out that revision in `../clustergeist-broker` for the same broker implementation and fixture.

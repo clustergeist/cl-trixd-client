@@ -264,6 +264,10 @@
     (expect-error :invalid-arguments (invoke client "put-user" args '(("/missing" . "x"))))
     (expect-error :invalid-arguments (invoke client "put-user" args '(("/password" . "x") ("/password" . "y"))))
     (expect-error :invalid-arguments (invoke client "put-user" args '(("/password~2" . "x"))))
+    (expect-error :invalid-arguments (invoke client "put-user" args (cons (car refs) "dotted")))
+    (let ((cycle (list (car refs))))
+      (setf (cdr cycle) cycle)
+      (expect-error :invalid-arguments (invoke client "put-user" args cycle)))
     (assert (= calls 1))))
 
 (defun test-broker-secret-alias ()
