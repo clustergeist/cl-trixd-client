@@ -154,7 +154,7 @@ Restart Autolith and enter `(lode.install :system "trixd")`. Ask Autolith to lis
 
 ### Broker integration
 
-Native profiles read passwords and hold bearer tokens in the Lisp process. To keep credentials outside Autolith, use the optional [Clustergeist Broker](https://github.com/clustergeist/clustergeist-broker) adapter. Install `clustergeist-broker/client` in the ASDF source registry and see [Configured broker](BROKER.md#configured-broker). Alternatively supply a trusted callback as described in [Use the library](#use-the-library). For standalone Lisp pass it as `:broker` to `trixd:load-settings`.
+Native profiles read passwords and hold bearer tokens in the Lisp process. To keep credentials outside Autolith, use the optional [Clustergeist Broker](https://github.com/clustergeist/clustergeist-broker) adapter. Install `clustergeist-broker/client` in the ASDF source registry, then [review and enroll the supplied trixd definition](BROKER.md#enroll-a-broker-profile). See [Configured broker](BROKER.md#configured-broker) for client settings. Alternatively supply a trusted callback as described in [Use the library](#use-the-library). For standalone Lisp pass it as `:broker` to `trixd:load-settings`.
 
 ### Configure the Lode
 
@@ -166,7 +166,14 @@ For profile selection in Autolith, put a private `trixd.sexp` beside `init.lisp`
  :profiles ((:lab :allow ("whoami" "plugins" "tasks"))))
 ```
 
-After loading `trixd` in `init.lisp`, set `trixd-lode:*legacy-mode*` to `nil`, `trixd-lode:*audit*` to your audit function and `trixd-lode:*broker*` to your callback.
+After loading `trixd` in `init.lisp`, load the broker adapter and configure the Lode before activation. Define `record-event` as a trusted audit callback, such as the example in [Use the library](#use-the-library):
+
+```lisp
+(asdf:load-system "cl-trixd-client/broker")
+(setf trixd-lode:*legacy-mode* nil
+      trixd-lode:*audit* #'record-event
+      trixd-lode:*broker* (trixd:broker-adapter))
+```
 
 For native authentication, use only an Autolith process you trust with the account password and token. Use the [native settings](#configured-profiles) in the Lode's `trixd.sexp` instead, keep the INI in `~/.config/trixd/lab/` and omit the broker callback.
 

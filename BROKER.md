@@ -2,9 +2,39 @@
 
 Choose broker mode to keep controller credentials, login, token renewal and TLS trust in Clustergeist Broker. For direct access see [native profiles](README.md#configured-profiles).
 
+## Enroll a broker profile
+
+Install and start [Clustergeist Broker](https://github.com/clustergeist/clustergeist-broker) for the local login that will run the client. This checkout supplies [`broker/trixd-v2.json`](broker/trixd-v2.json), a version 2 password-login definition intended for the client's [target trixd API](README.md#version-support).
+
+Before enrolling, review the definition against the actual controller and installed plugins, including login behavior, response fields, headers and reachable routes. JSON field filtering applies only to the exact paths listed in `response.filter.requireJson`. At those paths, nonempty responses that are not valid JSON are rejected, including errors. Other response bodies pass without field filtering, including parameterized or forwarded paths not listed there. Unknown fields, aliases, errors, free text and plugin data can contain secrets. Add and test the exact paths your deployment needs, or choose global JSON coverage with the understanding that nonempty plaintext responses will be rejected everywhere. Broker filtering is not authorization; use a suitably restricted controller account.
+
+The supplied path list covers the trixd user-token and Luna token endpoints, principal replication table, and the static Luna secrets, profiles, BMC and Redfish configuration endpoints named in the definition. Its selectors replace the configured token, password, digest and content values; `Set-Cookie` is dropped from all responses. Named Luna configuration and boot-profile endpoints, trixd node-token endpoints and Luna TPM-token endpoints are not covered by the supplied path list. Adding a selector alone does not cover a path.
+
+The login route and fields match the client's pinned OpenAPI snapshot. The Luna and replication response shapes were checked against older local upstream sources, not the pinned trixd implementation or your deployed controller. JWT expiry behavior, installed plugins, headers and the full deployed secret inventory need verification on that controller before use.
+
+From the client checkout on the broker host, copy the reviewed definition into the broker's root-owned configuration directory. Replace `production` with your profile name:
+
+```sh
+sudo install -o root -g root -m 0600 broker/trixd-v2.json /etc/clustergeist-broker/production.json
+sudo clustergeist-brokerctl add production --definition /etc/clustergeist-broker/production.json
+sudo clustergeist-brokerctl unlock production --duration 10m
+sudo clustergeist-brokerctl status
+```
+
+At enrollment, enter the controller's bare HTTPS origin, account and CA path when prompted. Verify the displayed target and policy before entering the password. Enter secrets at the operator terminal, not in client settings or tool arguments. Keep the enrollment passphrase outside the client session. Confirm the profile is unlocked, then verify `whoami` and account permissions through the client. An unlocked profile is usable by every process with the authorized UID and socket access. Lock it with `sudo clustergeist-brokerctl lock production` when finished.
+
+For custom CA ownership and installation, profile verification, secret provisioning and re-enrollment after definition changes, see the broker's [operator guide](https://github.com/clustergeist/clustergeist-broker/blob/master/README.org) and [deployment guide](https://github.com/clustergeist/clustergeist-broker/blob/master/DEPLOYMENT.org). Changing this JSON file does not change an already enrolled profile.
+
 ## Configured broker
 
-Install the shared `clustergeist-broker/client` ASDF system and the [client library](README.md#install-the-library). Enroll and unlock a broker profile using a version 2 definition reviewed for your controller. Use the actual profile name in both `:default-profile` and `:profiles`. For example, put this in the private `trixd.sexp`:
+Install the [client library](README.md#install-the-library) and make the `clustergeist-broker/client` ASDF system available. For a broker source checkout, load its ASDF file before loading the adapter, replacing the path with the checkout's absolute path:
+
+```lisp
+(asdf:load-asd #P"/absolute/path/clustergeist-broker/clustergeist-broker.asd")
+(asdf:load-system "cl-trixd-client/broker")
+```
+
+Use the actual broker profile name in both `:default-profile` and `:profiles`. For example, put this in the private `trixd.sexp`:
 
 ```lisp
 (:auth (:mode :broker :default-profile "production")
@@ -25,7 +55,7 @@ Use a trusted audit callback such as the [example](README.md#use-the-library):
 (trixd:close-settings *profiles*)
 ```
 
-Connect through `/run/clustergeist-broker/broker.sock` by default. Pass `:socket-path` and optionally `:verify-peer` to `trixd:broker-adapter` to configure the socket and verify its peer. Unlock and lock via the separate operator channel. Verify `whoami` and account permissions against the intended identity. A `whoami` check does not bind later requests to the same identity across broker re-enrollment or renewal. Test the adapter with `(asdf:test-system "cl-trixd-client/broker")`.
+Connect through `/run/clustergeist-broker/broker.sock` by default. Pass `:socket-path` and optionally `:verify-peer` to `trixd:broker-adapter` to configure the socket and verify its peer. Unlock and lock via the separate operator channel. Verify `whoami` and account permissions against the intended identity. A `whoami` check does not bind later requests to the same identity across broker re-enrollment or renewal. See [real-broker tests](tests/REAL-BROKER.md) for definition and adapter checks.
 
 Without a callback, settings loading signals `trixd:broker-authentication-not-implemented`. Check `trixd:error-kind` for broker and transport failures and `trixd:http-status` for a known upstream status. A `:broker-ambiguous-write` means a write might have reached the controller. Reconcile its state before retrying. No broker error triggers a native login or automatic replay.
 

@@ -14,11 +14,13 @@
   :in-order-to ((asdf:test-op (asdf:test-op "cl-trixd-client/broker-tests"))))
 
 (asdf:defsystem "cl-trixd-client/broker-tests"
-  :depends-on ("cl-trixd-client/broker")
-  :components ((:file "tests/broker"))
+  :depends-on ("cl-trixd-client/broker" "clustergeist-broker")
+  :serial t
+  :components ((:file "tests/broker") (:file "tests/broker-definition"))
   :perform (asdf:test-op (op system)
              (declare (ignore op system))
-             (uiop:symbol-call :cl-trixd-client :run-broker-tests)))
+             (uiop:symbol-call :cl-trixd-client :run-broker-tests)
+             (uiop:symbol-call :cl-trixd-client :run-broker-definition-tests)))
 (asdf:defsystem "cl-trixd-client/tests"
   :depends-on ("cl-trixd-client" "usocket" "cl+ssl" "sb-posix")
   :serial t

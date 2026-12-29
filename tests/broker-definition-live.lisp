@@ -1,0 +1,73 @@
+;;; Run in a fresh worker from the project root with the sibling broker checkout.
+(asdf:load-asd (truename "../clustergeist-broker/clustergeist-broker.asd"))
+(asdf:load-asd (truename "cl-trixd-client.asd"))
+(asdf:load-system :clustergeist-broker)
+(load "../clustergeist-broker/tests/broker-fixture.lisp")
+(in-package #:clustergeist-broker)
+
+(defun test-shipped-definition-live ()
+  (let* ((directory (uiop:run-program '("mktemp" "-d" "/tmp/trixd-definition-test.XXXXXXXX") :output :line))
+         (answer (symbol-function 'fixture::answer))
+         (definition (parse-definition (uiop:read-file-string
+                                        (asdf:system-relative-pathname "cl-trixd-client" "broker/trixd-v2.json"))))
+         (payload (string-right-trim "=" (encode-base64 (utf8 (encode-json
+                                           (obj "exp" (+ 3600 (- (get-universal-time) 2208988800))))))))
+         (token (format nil "e30.~A.fixture" (substitute #\_ #\/ (substitute #\- #\+ payload)))))
+    (unwind-protect
+         (progn
+           (sb-posix:chmod directory #o750)
+           (setf (symbol-function 'fixture::answer)
+                 (lambda (fixture wire)
+                   (declare (ignore fixture))
+                   (cond ((equal (fixture:wire-target wire) "/api/v1/auth/token")
+                          (assert (equal "POST" (fixture:wire-method wire)))
+                          (let ((data (decode-json (text (fixture:wire-body wire)))))
+                            (assert (= 2 (hash-table-count data)))
+                            (assert (equal "reader" (getv data "username")))
+                            (assert (equal "synthetic-password" (getv data "password"))))
+                          (values "201 Created" (utf8 (encode-json (obj "token" token)))
+                                  '("Content-Type: application/json")))
+                         (t
+                          (assert (equal (format nil "Bearer ~A" token)
+                                         (cdr (assoc "Authorization" (fixture:wire-headers wire)
+                                                     :test #'string-equal))))
+                          (if (equal (fixture:wire-target wire) "/api/v1/luna/config/bmcsetup")
+                              (values "200 OK" (utf8 "{\"config\":{\"bmcsetup\":{\"one\":{\"password\":\"synthetic-secret\",\"other\":1}}}}")
+                                      '("Content-Type: application/json" "Set-Cookie: fixture"))
+                              (values "200 OK" (utf8 "plain boot output")
+                                      '("Content-Type: text/plain")))))))
+           (fixture:call-with-fixture
+            directory
+            (lambda (upstream)
+              (let ((control (concatenate 'string directory "/control.sock"))
+                    (socket (concatenate 'string directory "/broker.sock"))
+                    (uid (sb-posix:getuid)))
+                (call-with-server
+                 directory uid uid
+                 (lambda ()
+                   (let* ((metadata (profile-metadata "test" definition (fixture:origin upstream)
+                                                      "reader" (fixture:certificate upstream)))
+                          (record (bind-secret metadata "synthetic-password"))
+                          (prepare (call-socket control (obj "command" "prepare" "name" "test") nil)))
+                     (call-socket control (obj "command" "unlock" "authorization"
+                                               (getv prepare "authorization") "record" record "seconds" 60) nil)
+                     (multiple-value-bind (status headers body filtered)
+                         (request socket "test" "GET" "/api/v1/luna/config/bmcsetup")
+                       (assert (= 200 status))
+                       (assert filtered)
+                       (assert (not (assoc "Set-Cookie" headers :test #'string-equal)))
+                       (assert (search "[REDACTED BY CLUSTERGEIST BROKER]" (text body)))
+                       (assert (not (search "synthetic-secret" (text body))))
+                       (assert (search "\"other\":1" (text body))))
+                     (multiple-value-bind (status headers body filtered)
+                         (request socket "test" "GET" "/api/v1/luna/boot/plain")
+                       (declare (ignore headers))
+                       (assert (= 200 status))
+                       (assert (equal "plain boot output" (text body)))
+                       (assert (not filtered)))
+                     (assert (= 3 (length (fixture:history upstream)))))))))))
+      (setf (symbol-function 'fixture::answer) answer)
+      (uiop:delete-directory-tree (uiop:ensure-directory-pathname directory) :validate t))))
+
+(test-shipped-definition-live)
+(format t "~&Shipped definition live broker test passed.~%")

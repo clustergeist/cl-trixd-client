@@ -1,0 +1,41 @@
+{
+  "version": 2,
+  "label": "trixd",
+  "credential": {
+    "kind": "password-login",
+    "expiry": "jwt",
+    "path": "/api/v1/auth/token",
+    "usernameField": "username",
+    "passwordField": "password",
+    "tokenField": "token"
+  },
+  "inject": [
+    {"header": "Authorization", "value": "Bearer {secret}"}
+  ],
+  "response": {
+    "dropHeaders": ["Set-Cookie"],
+    "filter": {
+      "requireJson": [
+        "/api/v1/auth/token",
+        "/api/v1/luna/token",
+        "/api/v1/system/replication/table/principal",
+        "/api/v1/luna/config/secrets",
+        "/api/v1/luna/config/secrets/cluster",
+        "/api/v1/luna/config/profiles",
+        "/api/v1/luna/config/bmcsetup",
+        "/api/v1/luna/config/redfishsetup"
+      ],
+      "drop": [
+        ["token"],
+        ["documents", null, "password_digest"],
+        ["config", "bmcsetup", null, "password"],
+        ["config", "redfishsetup", null, "accounts", null, "password"],
+        ["config", "profiles", null, "files", null, "content"],
+        ["profile", null, "files", null, "content"],
+        ["config", "secrets", "node", null, null, "content"],
+        ["config", "secrets", "group", null, null, "content"],
+        ["config", "secrets", "cluster", null, "content"]
+      ]
+    }
+  }
+}
