@@ -9,7 +9,7 @@
   :in-order-to ((asdf:test-op (asdf:test-op "cl-trixd-client/tests"))))
 
 (asdf:defsystem "cl-trixd-client/broker"
-  :depends-on ("cl-trixd-client" "clustergeist-integrations/trixd")
+  :depends-on ("cl-trixd-client" "clustergeist-broker/client")
   :components ((:file "src/broker"))
   :in-order-to ((asdf:test-op (asdf:test-op "cl-trixd-client/broker-tests"))))
 

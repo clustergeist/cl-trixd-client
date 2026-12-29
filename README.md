@@ -75,7 +75,7 @@ Put this in `~/.config/trixd/trixd.sexp`:
  :profiles ((:lab :allow ("whoami" "plugins" "tasks"))))
 ```
 
-**Top-level `:mode` records intent only.** Even in `:read`, an allowed write can run. Use `:allow` to restrict operations locally and a read-only account to enforce read access on the controller. The only intents are `:read` and `:write`. Without `:allow` the profile permits `whoami`, `health`, `version` and `plugins`. Configured profiles exclude login and forwarding operations.
+**Top-level `:mode` records intent only.** Even in `:read`, an allowed write can run. Use `:allow` to restrict operations locally and a read-only account to enforce read access on the controller. The only intents are `:read` and `:write`. Without `:allow` the profile permits `whoami`, `health`, `version` and `plugins`. Configured profiles exclude login operations. Native configured profiles also exclude node and Luna forwarding operations.
 
 Use a trusted standalone Lisp process for native authentication. Edit `~/.config/trixd/lab/trixd.ini` privately. Replace the example values with the exact DNS name on the controller certificate, absolute paths to the CA and [snapshot](#contract-and-tests), and your account details. The file contains the password in plaintext.
 
@@ -154,7 +154,7 @@ Restart Autolith and enter `(lode.install :system "trixd")`. Ask Autolith to lis
 
 ### Broker integration
 
-Native profiles read passwords and hold bearer tokens in the Lisp process. To keep credentials outside Autolith, use a broker callback. **The optional [Clustergeist Broker](https://github.com/clustergeist/clustergeist-broker) adapter requires `clustergeist-integrations/trixd`, which neither repository supplies.** For a site with that system installed, see [Configured broker](BROKER.md#configured-broker). Otherwise supply your own trusted callback following the interface in [Use the library](#use-the-library). For standalone Lisp pass it as `:broker` to `trixd:load-settings`.
+Native profiles read passwords and hold bearer tokens in the Lisp process. To keep credentials outside Autolith, use the optional [Clustergeist Broker](https://github.com/clustergeist/clustergeist-broker) adapter. Install `clustergeist-broker/client` in the ASDF source registry and see [Configured broker](BROKER.md#configured-broker). Alternatively supply a trusted callback as described in [Use the library](#use-the-library). For standalone Lisp pass it as `:broker` to `trixd:load-settings`.
 
 ### Configure the Lode
 

@@ -11,8 +11,8 @@
        (trixd-lode:*audit* (lambda (event) (push event events)))
        (trixd-lode:*broker*
          (trixd:broker-adapter
-          :send (lambda (socket profile method target &key headers body)
-                  (declare (ignore socket headers body))
+           :send (lambda (socket profile method target &key headers body verify-peer)
+                   (declare (ignore socket headers body verify-peer))
                   (push (list profile method target) requests)
                   (values 200 nil (sb-ext:string-to-octets "{\"status\":\"ok\"}") nil)))))
   (sb-posix:mkdir (namestring dir) #o700)

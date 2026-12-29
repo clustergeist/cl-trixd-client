@@ -80,8 +80,8 @@
       (bad-settings))
     (dolist (op allow)
       (when (or (member op '("auth-token" "auth-node") :test #'equal)
-                (equal "forward" (endpoint-access (lookup op)))
-                (and (eq auth :native) (equal "node" (endpoint-access (lookup op)))))
+                (and (eq auth :native)
+                     (member (endpoint-access (lookup op)) '("node" "forward") :test #'equal)))
         (bad-settings)))
     (make-profile :name name :allow allow
                   :directory (when (eq auth :native) (native-directory name options)))))

@@ -74,8 +74,16 @@
   (and (hash-table-p arguments)
        (loop for key being the hash-keys of arguments using (hash-value value)
              always (cond ((equal key "help") (or (eq value t) (argo:json-false-p value)))
-                           ((member key '("profile" "operation" "args" "ticket") :test #'equal)
+                          ((member key '("profile" "operation" "args" "ticket" "body_secrets") :test #'equal)
                             (stringp value))))))
+
+(defun body-secret-references (arguments)
+  (let ((text (gethash "body_secrets" arguments)))
+    (when text
+      (let ((value (trixd:decode text)))
+        (unless (hash-table-p value) (error 'trixd:client-error :kind :invalid-arguments))
+        (loop for key being the hash-keys of value using (hash-value name)
+              collect (cons key name))))))
 (defun legacy-dispatch (family arguments)
   (let* ((name (gethash "operation" arguments)) (profile (gethash "profile" arguments))
          (client (gethash profile *profiles*))
@@ -87,7 +95,8 @@
           ((eq t (gethash "help" arguments))
            (if name (trixd:describe-operation name) (coerce names 'vector)))
           ((not (and client name)) (trixd:object "error" "missing-profile-or-operation"))
-          (t (trixd:invoke client name (trixd:decode (gethash "args" arguments "{}")))))))
+          (t (trixd:invoke client name (trixd:decode (gethash "args" arguments "{}"))
+                           (body-secret-references arguments))))))
 
 (defun dispatch (family arguments)
   (when *legacy-active* (return-from dispatch (legacy-dispatch family arguments)))
@@ -112,7 +121,8 @@
             ((not name) (trixd:object "error" "missing-operation"))
             (t (trixd:profile-invoke active name :profile profile
                                      :generation generation
-                                     :arguments (trixd:decode (gethash "args" arguments "{}"))))))))
+                                     :arguments (trixd:decode (gethash "args" arguments "{}"))
+                                     :body-secrets (body-secret-references arguments)))))))
 
 (defun invoke (family arguments)
   (unless (valid-arguments-p arguments)
@@ -130,7 +140,8 @@
                     (help :boolean "List names or inspect one operation offline, filtered by profile.")
                     (profile :string "Declared profile. Required for configured calls.")
                     (ticket :string "Selection ticket from the current conversation context; required for configured calls.")
-                    (args :string "JSON object string with parameters and optional body object."))
+                    (args :string "JSON object string with parameters and optional body object.")
+                    (body_secrets :string "JSON object mapping body JSON pointers to broker secret names."))
        (arguments) (invoke ,family arguments))))
 
 (define-family auth "Check trixd identity.")
@@ -138,7 +149,7 @@
 (define-family identity "List or administer trixd accounts.")
 (define-family directory "Read or change directory users and groups.")
 (define-family genders "Read or manage genders files.")
-(define-family luna "Legacy mode only: forward a Luna operation through trixd. May modify the cluster.")
+(define-family luna "Forward a Luna operation through trixd. May modify the cluster.")
 (define-family prometheus "Read alerts or manage monitoring configuration.")
 (define-family services "Inspect services, manage the catalogue or request service actions.")
 (define-family slurm "Inspect or change Slurm files and nodes, including drain and resume.")

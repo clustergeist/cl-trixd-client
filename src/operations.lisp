@@ -64,6 +64,50 @@
 
 (defun invalid () (fail :invalid-arguments))
 
+;; Locations are keyed by container identity and member, never by field name.
+(defvar *secret-locations* nil)
+
+(defun secret-location-p (container key)
+  (member key (gethash container *secret-locations*) :test #'equal))
+
+(defun pointer-token (token)
+  (with-output-to-string (out)
+    (loop for i from 0 below (length token) for c = (char token i) do
+      (if (char= c #\~)
+          (progn (incf i)
+                 (when (>= i (length token)) (invalid))
+                 (write-char (case (char token i) (#\0 #\~) (#\1 #\/) (otherwise (invalid))) out))
+          (write-char c out)))))
+
+(defun secret-locations (body references)
+  (let ((locations (make-hash-table :test #'eq)) (seen (make-hash-table :test #'equal)))
+    (unless (listp references) (invalid))
+    (dolist (reference references)
+      (unless (and (consp reference) (stringp (car reference)) (stringp (cdr reference))
+                   (plusp (length (cdr reference))) (plusp (length (car reference)))
+                   (char= #\/ (char (car reference) 0)) (not (gethash (car reference) seen)))
+        (invalid))
+      (setf (gethash (car reference) seen) t)
+      (let* ((node body) (tail (subseq (car reference) 1))
+             (tokens (mapcar #'pointer-token (if (zerop (length tail)) (list "")
+                                                (uiop:split-string tail :separator "/")))))
+        (loop for tail on tokens for token = (car tail) for last = (null (cdr tail)) do
+          (let* ((key (cond ((hash-table-p node) token)
+                            ((json-array-p node)
+                             (unless (cl-ppcre:scan "\\A(0|[1-9][0-9]*)\\z" token) (invalid))
+                             (parse-integer token))
+                            (t (invalid))))
+                 (value (cond ((hash-table-p node)
+                               (multiple-value-bind (v present) (gethash key node)
+                                 (unless present (invalid)) v))
+                              ((and (json-array-p node) (< key (length node))) (aref node key))
+                              (t (invalid)))))
+            (if last
+                (progn (unless (eq value :null) (invalid))
+                       (push key (gethash node locations)))
+                (setf node value))))))
+    locations))
+
 (defun json-type-p (value type &optional items)
   (cond ((equal type "string") (stringp value))
         ((equal type "integer") (integerp value))
@@ -73,7 +117,10 @@
                                    (cond ((consp items)
                                           (loop for item across value do (validate-body items item))
                                           t)
-                                         (items (every (lambda (v) (json-type-p v items)) value))
+                                          (items (loop for v across value for i from 0 always
+                                                   (or (and (eq v :null) *secret-locations*
+                                                            (secret-location-p value i) (equal items "string"))
+                                                       (json-type-p v items))))
                                          (t t))))))
 
 (defun matches-pattern-p (pattern value)
@@ -87,7 +134,9 @@
   (loop for (key type mode items pattern) in fields do
     (multiple-value-bind (value supplied) (gethash key body)
       (unless (cond ((not supplied) (not (eq mode :required)))
-                    ((eq value :null) (eq mode :nullable))
+                    ((eq value :null) (or (eq mode :nullable)
+                                          (and *secret-locations* (equal type "string")
+                                               (secret-location-p body key))))
                     (t (and (json-type-p value type items)
                             (or (null pattern) (matches-pattern-p pattern value)))))
         (invalid)))))
@@ -110,7 +159,7 @@
                      (t (stringp value)))) (invalid))
   (format nil "~A=~A" (quri:url-encode key) (quri:url-encode (princ-to-string value))))
 
-(defun request-parts (op args)
+(defun request-parts (op args &optional references)
   (unless (hash-table-p args) (invalid))
   ;; Null in an optional query means omission, for both HTTPS and the broker.
   ;; Copy only the top level and leave caller-owned arguments untouched.
@@ -131,7 +180,8 @@
                      (member k (endpoint-query op) :test #'equal)
                      (and fields (equal k "body"))
                      (and forward (member k '("query" "body") :test #'equal))) do (invalid))
-    (when fields (validate-body fields body))
+    (let ((*secret-locations* (when references (secret-locations body references))))
+      (when fields (validate-body fields body)))
     (let* ((parts (loop for part in (uiop:split-string (endpoint-path op) :separator "/")
                         for key = (string-trim "{}" part)
                         collect (if (equal key part) part (path-value key (field args key)))))
