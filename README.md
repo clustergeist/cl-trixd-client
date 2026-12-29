@@ -132,7 +132,7 @@ At login and before protected user requests, the client checks `whoami` against 
 
 ## Autolith Lode
 
-For offline discovery, use Git and Autolith 0.81.2 on Linux with the [library dependencies](#install-the-library) available to Autolith's ASDF. Clone the repository and print the checkout path:
+For offline discovery, use Git and Autolith on Linux with the [library dependencies](#install-the-library) available to Autolith's ASDF. Clone the repository and print the checkout path:
 
 ```sh
 git clone https://github.com/clustergeist/cl-trixd-client.git
