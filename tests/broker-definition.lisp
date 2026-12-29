@@ -58,6 +58,14 @@
       ;; secrets are directly in an array (Luna secret.get_all_secrets).
       (dolist (path '("/api/v1/luna/config/secrets" "/api/v1/luna/config/secrets/cluster"))
         (redacted path "{\"config\":{\"secrets\":{\"node\":{\"n1\":[{\"name\":\"s1\",\"content\":\"fixture-sensitive\"},{\"name\":\"s2\",\"content\":\"fixture-sensitive\"}]},\"group\":{\"g1\":[{\"name\":\"s1\",\"content\":\"fixture-sensitive\"}]},\"cluster\":[{\"name\":\"s1\",\"content\":\"fixture-sensitive\"}]}}}"))
+      ;; Luna's JSON text can be served as text/html by Flask.
+      (multiple-value-bind (body changed)
+          (filter-body "/api/v1/luna/config/secrets"
+                       "{\"config\":{\"secrets\":{\"cluster\":[{\"content\":\"fixture-sensitive\"}]}}}"
+                       '(("Content-Type" . "text/html; charset=utf-8")))
+        (assert changed)
+        (assert (search marker body))
+        (assert (not (search "fixture-sensitive" body))))
       ;; Normalization covers these spellings; it does not cover arbitrary named routes.
       (redacted "/API/v1/auth/%74oken/?x=1" "{\"token\":\"fixture-sensitive\"}")
       (dolist (path '("/api/v1/luna/config/secrets/node/n1" "/api/v1/luna/config/bmcsetup/b1"
