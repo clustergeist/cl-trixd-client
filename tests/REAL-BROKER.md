@@ -24,7 +24,7 @@ In a fresh worker, run the supplied definition against a real broker and a synth
 (load "tests/broker-definition-live.lisp")
 ```
 
-Expect `Shipped definition live broker test passed.` The test checks login, bearer injection, response filtering, header removal and uncovered plaintext pass-through. It uses the sibling broker fixture and the prerequisites above. The broker ASDF test also parses the shipped file and checks its configured paths and selectors:
+Expect `Shipped definition live broker test passed.` The test checks login, bearer injection, named Luna secret response filtering, header removal, encoded-path rejection before forwarding and uncovered plaintext pass-through. It uses the sibling broker fixture and the prerequisites above. Run it with broker revision `8ff8fa6690972b2d269ef64634d2f499ff26392e` or a compatible later version. The broker ASDF test also parses the shipped file and checks its configured paths and selectors:
 
 ```lisp
 (asdf:load-asd (truename "../clustergeist-broker/clustergeist-broker.asd"))

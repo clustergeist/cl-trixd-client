@@ -43,20 +43,18 @@
       (redacted "/api/v1/luna/token" "{\"token\":\"fixture-sensitive\",\"other\":1}")
       (redacted "/api/v1/system/replication/table/principal"
                 "{\"documents\":[{\"password_digest\":\"fixture-sensitive\"}]}")
-      (redacted "/api/v1/luna/config/bmcsetup"
+      (redacted "/api/v1/auth/node/n1" "{\"token\":\"fixture-sensitive\"}")
+      (redacted "/api/v1/luna/config/bmcsetup/b1"
                 "{\"config\":{\"bmcsetup\":{\"b1\":{\"password\":\"fixture-sensitive\"}}}}")
-      (redacted "/api/v1/luna/config/redfishsetup"
+      (redacted "/api/v1/luna/config/redfishsetup/r1"
                 "{\"config\":{\"redfishsetup\":{\"r1\":{\"accounts\":[{\"password\":\"fixture-sensitive\"}]}}}}")
       ;; Luna profile._profile_with_files returns file records in an array.
-      (redacted "/api/v1/luna/config/profiles"
-                "{\"config\":{\"profiles\":{\"p1\":{\"files\":[{\"name\":\"f1\",\"content\":\"fixture-sensitive\"},{\"name\":\"f2\",\"content\":\"fixture-sensitive\"}]}}}}")
-      ;; Boot uses the same files array; this selector does not itself extend
-      ;; exact-path coverage to arbitrary profile names.
-      (redacted "/api/v1/luna/config/profiles"
-                "{\"profile\":{\"p1\":{\"files\":[{\"name\":\"f1\",\"content\":\"fixture-sensitive\"}]}}}")
+      (redacted "/api/v1/luna/config/profiles/p1"
+                "{\"config\":{\"profiles\":{\"p1\":{\"files\":[{\"name\":\"f1\",\"content\":\"fixture-sensitive\"}]}}}}")
       ;; Secret lists are arrays under name-keyed node/group objects; cluster
       ;; secrets are directly in an array (Luna secret.get_all_secrets).
-      (dolist (path '("/api/v1/luna/config/secrets" "/api/v1/luna/config/secrets/cluster"))
+      (dolist (path '("/api/v1/luna/config/secrets" "/api/v1/luna/config/secrets/cluster"
+                      "/api/v1/luna/config/secrets/node/n1" "/api/v1/luna/config/secrets/group/g1"))
         (redacted path "{\"config\":{\"secrets\":{\"node\":{\"n1\":[{\"name\":\"s1\",\"content\":\"fixture-sensitive\"},{\"name\":\"s2\",\"content\":\"fixture-sensitive\"}]},\"group\":{\"g1\":[{\"name\":\"s1\",\"content\":\"fixture-sensitive\"}]},\"cluster\":[{\"name\":\"s1\",\"content\":\"fixture-sensitive\"}]}}}"))
       ;; Luna's JSON text can be served as text/html by Flask.
       (multiple-value-bind (body changed)
@@ -66,11 +64,10 @@
         (assert changed)
         (assert (search marker body))
         (assert (not (search "fixture-sensitive" body))))
-      ;; Normalization covers these spellings; it does not cover arbitrary named routes.
-      (redacted "/API/v1/auth/%74oken/?x=1" "{\"token\":\"fixture-sensitive\"}")
-      (dolist (path '("/api/v1/luna/config/secrets/node/n1" "/api/v1/luna/config/bmcsetup/b1"
-                      "/api/v1/luna/config/redfishsetup/r1" "/api/v1/luna/config/profiles/p1"
-                      "/api/v1/luna/boot/profiles/p1" "/api/v1/auth/node/n1"))
+      ;; Prefix matching ignores case, a trailing slash and query, but not sibling names.
+      (redacted "/API/v1/luna/config/secrets/node/n1/?x=1"
+                "{\"config\":{\"secrets\":{\"node\":{\"n1\":[{\"content\":\"fixture-sensitive\"}]}}}}")
+      (dolist (path '("/api/v1/luna/config/secrets-extra" "/api/v1/luna/boot/profiles/p1"))
         (let ((source "{\"token\":\"fixture-sensitive\"}"))
           (multiple-value-bind (body changed) (filter-body path source)
             (assert (equal source body))
@@ -82,7 +79,7 @@
         (assert changed)
         (assert (equal headers '(("Content-Type" . "text/plain")))))
       (assert (handler-case
-                  (progn (filter-body "/api/v1/auth/token" "not-json") nil)
+                  (progn (filter-body "/api/v1/luna/config/secrets/node/n1" "not-json") nil)
                 (clustergeist-broker:broker-error (e)
                   (equal "filter_failed" (clustergeist-broker:broker-error-code e)))))
       (format t "~&Shipped broker definition tests passed.~%"))))
