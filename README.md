@@ -132,7 +132,11 @@ At login and before protected user requests, the client checks `whoami` against 
 
 ## Autolith Lode
 
-For offline discovery, use Git and Autolith on Linux with the [library dependencies](#install-the-library) available to Autolith's ASDF. Clone the repository and print the checkout path:
+Install Autolith on Linux and make the [library dependencies](#install-the-library) available to its ASDF. Choose one source below and add its declaration to your global `$XDG_CONFIG_HOME/autolith/init.lisp` (normally `~/.config/autolith/init.lisp`). Lodes run as trusted code in Autolith.
+
+### Local checkout
+
+Use an existing checkout, or clone the repository:
 
 ```sh
 git clone https://github.com/clustergeist/cl-trixd-client.git
@@ -140,7 +144,7 @@ cd cl-trixd-client
 pwd
 ```
 
-In your global `init.lisp` under `$XDG_CONFIG_HOME/autolith/` (default `~/.config/autolith/`), substitute the absolute directory including the trailing slash:
+Replace the path below with the absolute directory printed by `pwd`, including the trailing slash:
 
 ```lisp
 (let ((root #P"/absolute/path/cl-trixd-client/"))
@@ -150,7 +154,20 @@ In your global `init.lisp` under `$XDG_CONFIG_HOME/autolith/` (default `~/.confi
   (autolith:declare-lode :system "trixd" :source (list :file (namestring root))))
 ```
 
-Restart Autolith and enter `(lode.install :system "trixd")`. Ask Autolith to list Slurm operations with `trixd.slurm` and `help=true`. Expect `slurm-drain` and `slurm-resume` among the names. In this default mode you can inspect operations without a profile. To run one, register a [broker client](BROKER.md#operation-callback).
+### GitHub
+
+To let Autolith fetch the Lode from GitHub instead, add this declaration to `init.lisp`:
+
+```lisp
+(autolith:declare-lode
+ :system "trixd"
+ :source '(:git "https://github.com/clustergeist/cl-trixd-client.git"
+           :ref (:branch "master")))
+```
+
+This option is sufficient for offline operation discovery. For configured profiles, including broker authentication, use the local checkout method above so the Lode can be configured in `init.lisp` before activation.
+
+Restart Autolith and enter `(lode.install :system "trixd")`. Ask Autolith to list Slurm operations with `trixd.slurm` and `help=true`. Expect `slurm-drain` and `slurm-resume` among the names. In this default mode you can inspect operations without a profile.
 
 ### Broker integration
 
@@ -158,7 +175,7 @@ Native profiles read passwords and hold bearer tokens in the Lisp process. To ke
 
 ### Configure the Lode
 
-For profile selection in Autolith, put a private `trixd.sexp` beside `init.lisp` using the [profile file permissions](#configured-profiles). For broker authentication, replace `lab` in both places with the actual broker profile name:
+For profile selection in Autolith, put the following data in `trixd.sexp` beside `init.lisp` (normally `~/.config/autolith/trixd.sexp`), using the [profile file permissions](#configured-profiles). For broker authentication, replace `lab` in both places with the actual broker profile name:
 
 ```lisp
 (:auth (:mode :broker :default-profile "lab")
@@ -166,10 +183,14 @@ For profile selection in Autolith, put a private `trixd.sexp` beside `init.lisp`
  :profiles ((:lab :allow ("whoami" "plugins" "tasks"))))
 ```
 
-After loading `trixd` in `init.lisp`, load the broker adapter and configure the Lode before activation. Define `record-event` as a trusted audit callback, such as the example in [Use the library](#use-the-library):
+In `init.lisp`, after the local checkout declaration above and before activating the Lode, load the broker adapter and configure the Lode. This example defines `record-event` to write audit events to the trace stream. Replace it with your site's trusted audit callback if appropriate:
 
 ```lisp
 (asdf:load-system "cl-trixd-client/broker")
+
+(defun record-event (event)
+  (write-line (trixd:encode event) *trace-output*))
+
 (setf trixd-lode:*legacy-mode* nil
       trixd-lode:*audit* #'record-event
       trixd-lode:*broker* (trixd:broker-adapter))
