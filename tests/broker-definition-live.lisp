@@ -9,7 +9,7 @@
   (let* ((directory (uiop:run-program '("mktemp" "-d" "/tmp/trixd-definition-test.XXXXXXXX") :output :line))
          (answer (symbol-function 'fixture::answer))
          (definition (parse-definition (uiop:read-file-string
-                                        (asdf:system-relative-pathname "cl-trixd-client" "broker/trixd-v2.json"))))
+                                         (asdf:system-relative-pathname "cl-trixd-client" "broker/trixd-v3.json"))))
          (payload (string-right-trim "=" (encode-base64 (utf8 (encode-json
                                            (obj "exp" (+ 3600 (- (get-universal-time) 2208988800))))))))
          (token (format nil "e30.~A.fixture" (substitute #\_ #\/ (substitute #\- #\+ payload)))))
@@ -54,19 +54,21 @@
                           (prepare (call-socket control (obj "command" "prepare" "name" "test") nil)))
                      (call-socket control (obj "command" "unlock" "authorization"
                                                (getv prepare "authorization") "record" record "seconds" 60) nil)
-                      ;; Unlock logs in; the encoded request must not reach upstream.
-                      (let ((before (length (fixture:history upstream))))
-                        (assert (equal "invalid-request"
-                                       (handler-case
-                                           (progn (request socket "test" "GET" "/api/v1/luna/boot/%6e1") nil)
-                                         (broker-error (condition) (broker-error-code condition)))))
-                        (assert (= before (length (fixture:history upstream)))))
+                      ;; Encoded path segments are forwarded unchanged in v3.
+                      (multiple-value-bind (status headers body filtered)
+                          (request socket "test" "GET" "/api/v1/luna/boot/node%20one")
+                        (declare (ignore headers))
+                        (assert (= 200 status))
+                        (assert (equal "plain boot output" (text body)))
+                        (assert (not filtered))
+                        (assert (equal "/api/v1/luna/boot/node%20one"
+                                       (fixture:wire-target (first (fixture:history upstream))))))
                      (multiple-value-bind (status headers body filtered)
                          (request socket "test" "GET" "/api/v1/luna/config/bmcsetup")
                        (assert (= 200 status))
                        (assert filtered)
                        (assert (not (assoc "Set-Cookie" headers :test #'string-equal)))
-                       (assert (search "[REDACTED BY CLUSTERGEIST BROKER]" (text body)))
+                        (assert (search "__REDACTED_BY_CLUSTERGEIST_BROKER__" (text body)))
                        (assert (not (search "synthetic-secret" (text body))))
                        (assert (search "\"other\":1" (text body))))
                       (multiple-value-bind (status headers body filtered)
@@ -74,7 +76,7 @@
                         (declare (ignore headers))
                         (assert (= 200 status))
                         (assert filtered)
-                        (assert (search "[REDACTED BY CLUSTERGEIST BROKER]" (text body)))
+                         (assert (search "__REDACTED_BY_CLUSTERGEIST_BROKER__" (text body)))
                         (assert (not (search "synthetic-secret" (text body)))))
                      (multiple-value-bind (status headers body filtered)
                          (request socket "test" "GET" "/api/v1/luna/boot/plain")
@@ -82,7 +84,7 @@
                        (assert (= 200 status))
                        (assert (equal "plain boot output" (text body)))
                        (assert (not filtered)))
-                     (assert (= 4 (length (fixture:history upstream)))))))))))
+                      (assert (= 5 (length (fixture:history upstream)))))))))))
       (setf (symbol-function 'fixture::answer) answer)
       (uiop:delete-directory-tree (uiop:ensure-directory-pathname directory) :validate t))))
 

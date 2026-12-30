@@ -35,7 +35,7 @@ Locking the profile after fixture:wait-for-request interrupts a held write."
                  (lambda ()
                    (let* ((definition
                             (clustergeist-broker::parse-definition
-                              "{\"version\":2,\"label\":\"fixture\",\"credential\":{\"kind\":\"static\",\"expiry\":\"none\"},\"inject\":[{\"header\":\"X-Grant\",\"value\":\"Key {secret}\"}],\"response\":{\"filter\":{\"requireJson\":true,\"drop\":[[\"bmc\",\"password\"]]}}}"))
+                              "{\"version\":3,\"label\":\"fixture\",\"credential\":{\"kind\":\"static\",\"expiry\":\"none\"},\"inject\":[{\"header\":\"X-Grant\",\"value\":\"Key {secret}\"}],\"response\":{\"redactJson\":[[\"bmc\",\"password\"]]}}"))
                           (metadata (clustergeist-broker::profile-metadata
                                      "test" definition (fixture:origin upstream) "test"
                                      (fixture:certificate upstream)))
