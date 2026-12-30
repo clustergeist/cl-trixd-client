@@ -87,7 +87,7 @@
                  (/= (getf old :generation) (getf default :generation)))
         (return-from resolve-selection
           (list :error :stale-profile :auth (getf default :auth) :profile (copy-seq name)
-                :mode (getf old :mode) :allow nil :generation (getf default :generation))))
+                :mode (getf old :mode) :generation (getf default :generation))))
       (let ((result (if (equal name (getf default :profile)) default (status :profile name))))
         (unless (= (getf result :generation) (getf default :generation))
           (error 'trixd:client-error :kind :stale-profile))
@@ -132,8 +132,8 @@
        :instruction
        (if (or (getf state :error) (null ticket))
            "Trixd selection is stale. Ask the operator to reselect with trixd-profile before using tools."
-           (format nil "Trixd auth: ~(~A~). Pass profile ~S and ticket ~S explicitly on tool calls. Intent: ~(~A~) (not a grant). Allowed operations: ~:[none~;~:*~{~A~^, ~}~]."
-                   (getf state :auth) (getf state :profile) ticket (getf state :mode) (getf state :allow)))))))
+            (format nil "Trixd auth: ~(~A~). Pass profile ~S and ticket ~S explicitly on tool calls. Intent: ~(~A~) (not a grant)."
+                    (getf state :auth) (getf state :profile) ticket (getf state :mode)))))))
 
 (defun install-selection-hooks ()
   (sb-thread:with-mutex (*selection-lock*)

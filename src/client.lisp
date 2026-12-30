@@ -2,22 +2,13 @@
 
 (defstruct (client (:constructor %client)
                    (:print-object (lambda (c s) (print-unreadable-object (c s :type t)))))
-  transport broker profile allowed audit identity lifetime token deadline elapsed-deadline
+  transport broker profile audit identity lifetime token deadline elapsed-deadline
   (lock (sb-thread:make-mutex)))
-
-(defun check-allowlist (names)
-  (unless (and (listp names) (every #'stringp names)) (fail :invalid-profile))
-  (mapcar (lambda (name) (endpoint-name (lookup name))) names))
-
-(defun allowed-p (client name)
-  "Check local policy, not controller or broker permissions."
-  (and (client-p client) (not (null (member name (client-allowed client) :test #'equal)))))
 
 (defun make-client (&key controller (port 7070) ca-file contract (revision *revision*) audit
                          principal (role "reader") (source "local") (issuer "trixd")
-                         (kind "user") rootus (lifetime 3600) transport
-                         (allow '("auth-token" "whoami" "health" "version" "plugins")))
-  "Bind a standalone session to a controller, expected identity and operation names."
+                         (kind "user") rootus (lifetime 3600) transport)
+  "Bind a standalone session to a controller and expected identity."
   (check-contract contract revision)
   (unless (and (functionp audit) (typep lifetime '(integer 31))
                (every (lambda (s) (and (stringp s) (<= 1 (length s) 255)))
@@ -27,18 +18,16 @@
     (fail :invalid-profile))
   (%client :profile (copy-seq controller) :audit audit :lifetime lifetime
            :transport (or transport (make-https-transport controller port ca-file))
-           :allowed (check-allowlist (if (eq allow :all) (operations) allow))
            :identity (object "principal" (copy-seq principal) "role" (copy-seq role)
                              "source" (copy-seq source) "issuer" (copy-seq issuer)
                              "kind" (copy-seq kind) "rootus" (if rootus yason:true yason:false))))
 
-(defun make-broker-client (profile call &key allow audit)
+(defun make-broker-client (profile call &key audit)
   "CALL receives profile, operation, arguments and optionally body-secret references."
   (unless (and (functionp call) (functionp audit) (stringp profile)
-               (cl-ppcre:scan "\\A[a-zA-Z0-9_.-]{1,128}\\z" profile)
-               (listp allow) (not (intersection allow '("auth-token" "auth-node") :test #'equal)))
+               (cl-ppcre:scan "\\A[a-zA-Z0-9_.-]{1,128}\\z" profile))
     (fail :invalid-profile))
-  (%client :broker call :profile (copy-seq profile) :audit audit :allowed (check-allowlist allow)))
+  (%client :broker call :profile (copy-seq profile) :audit audit))
 
 (defun broker-client-p (value) (and (client-p value) (functionp (client-broker value))))
 
@@ -117,14 +106,21 @@
           unless (equal value (field actual key)) do (fail :unexpected-authority))
     (decode (encode expected))))
 
+(defun matching-sign-in-p (client op args)
+  (let* ((expected (client-identity client))
+         (node (equal "node" (field expected "kind")))
+         (principal (if node (field args "node") (field args "body" "username"))))
+    (and (eq node (equal "auth-node" (endpoint-name op)))
+         (equal principal (field expected "principal")))))
+
 (defun sign-in (client op path body args)
-  (forget-token client)
   (let* ((expected (client-identity client)) (node (equal "node" (field expected "kind")))
          (principal (if node (field args "node") (field args "body" "username")))
          (start (funcall *wall-clock*))
          (elapsed-start (funcall *elapsed-clock*)))
-    (unless (and (eq node (equal "auth-node" (endpoint-name op)))
-                 (equal principal (field expected "principal"))) (fail :unexpected-authority))
+    (unless (matching-sign-in-p client op args)
+      (return-from sign-in (send-request client op path body)))
+    (forget-token client)
     (let* ((jwt (field (send-request client op path body) "token"))
            (deadline (jwt-deadline jwt start (client-lifetime client))))
       (setf (client-deadline client) deadline
@@ -140,12 +136,7 @@
     (cond ((member (endpoint-name op) '("auth-token" "auth-node") :test #'equal)
            (sign-in client op path body args))
           ((equal access "public") (send-request client op path body))
-          ((equal "node" (field identity "kind"))
-           (unless (or (equal access "forward")
-                       (and (equal access "node") (equal (field args "node") (field identity "principal"))))
-             (fail :denied))
-           (send-request client op path body t))
-          ((equal access "node") (fail :denied))
+          ((equal "node" (field identity "kind")) (send-request client op path body t))
           (t (let ((who (verify-identity client)))
                (if (equal "whoami" (endpoint-name op)) who
                    (send-request client op path body t)))))))
@@ -192,15 +183,18 @@
 (defun invoke (client name &optional (args (object)) body-secrets)
   "Execute one named operation. Never retry after an ambiguous result."
   (unless (client-p client) (fail :invalid-profile))
-  (let ((op (lookup name)) (submitted nil) (completed nil) (status nil))
+  (let ((op (lookup name)) (submitted nil) (completed nil) (status nil) (other-sign-in nil))
     (sb-thread:with-mutex ((client-lock client))
       (handler-case
           (progn
-            (unless (allowed-p client name) (fail :denied))
             (when (and body-secrets (not (broker-client-p client))) (invalid))
             ;; Validate the same unaliased JSON graph that reaches the broker.
             (when (broker-client-p client) (setf args (decode (encode args))))
             (multiple-value-bind (path body args) (request-parts op args body-secrets)
+            (setf other-sign-in
+                  (and (not (broker-client-p client))
+                       (member name '("auth-token" "auth-node") :test #'equal)
+                       (not (matching-sign-in-p client op args))))
             (multiple-value-bind (result filtered-p response-status)
                 (if (broker-client-p client)
                     (let ((arguments args)
@@ -226,8 +220,9 @@
                   (audit-event client op (if (eq (field result "partial") yason:true) "partial" "ok"))
                 (values safe filtered-p response-status)))))
       (client-error (c)
-        (unless (and (not (member name '("auth-token" "auth-node") :test #'equal))
-                     (member (error-kind c) '(:denied :invalid-arguments :missing-route :unknown-completion)))
+        (unless (or other-sign-in
+                    (and (not (member name '("auth-token" "auth-node") :test #'equal))
+                         (member (error-kind c) '(:denied :invalid-arguments :missing-route :unknown-completion))))
           (forget-token client))
         ;; An audit error must not replace the original condition and its status.
         (unless (eq (error-kind c) :audit-failure)
@@ -237,7 +232,7 @@
             (fail :broker-ambiguous-write (or status (http-status c)))
             (error c)))
       (error ()
-        (forget-token client)
+        (unless other-sign-in (forget-token client))
         (ignore-errors (audit-event client op "transport"))
         (if (and submitted (not (member (endpoint-method op) '(:get :head))))
             (fail :broker-ambiguous-write status)

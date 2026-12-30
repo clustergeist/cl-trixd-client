@@ -103,7 +103,7 @@
         (invalid))
       values)))
 
-(defun read-native-client (directory allow audit)
+(defun read-native-client (directory audit)
   "Create an independent native transport client and return it and the password."
   (unless (and (uiop:absolute-pathname-p directory) (uiop:directory-pathname-p directory))
     (fail :invalid-profile))
@@ -115,6 +115,5 @@
                          :ca-file ca :contract contract :principal (gethash "USERNAME" config)
                          :role (gethash "ROLE" config "reader") :source (gethash "SOURCE" config "local")
                          :issuer (gethash "ISSUER" config "trixd") :kind "user"
-                         :rootus (equal rootus "true") :audit audit
-                         :allow (adjoin "auth-token" (copy-list allow) :test #'equal))
+                         :rootus (equal rootus "true") :audit audit)
             (gethash "PASSWORD" config))))

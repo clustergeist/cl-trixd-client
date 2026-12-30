@@ -48,7 +48,7 @@ Try a health check with a local callback in place of a broker. The callback rece
            (declare (ignore args))
            (assert (and (equal profile "lab") (equal operation "health")))
            (trixd:object "status" "ok"))
-   :allow '("health") :audit #'record-event))
+   :audit #'record-event))
 
 (gethash "status" (trixd:health *offline*)) ; "ok"
 ```
@@ -72,10 +72,10 @@ Put this in `~/.config/trixd/trixd.sexp`:
 ```lisp
 (:auth (:mode :native :default-profile "lab")
  :mode :read
- :profiles ((:lab :allow ("whoami" "plugins" "tasks"))))
+ :profiles ((:lab)))
 ```
 
-**Top-level `:mode` records intent only.** Even in `:read`, an allowed write can run. Use `:allow` to restrict operations locally and a read-only account to enforce read access on the controller. The only intents are `:read` and `:write`. Without `:allow` the profile permits `whoami`, `health`, `version` and `plugins`. Configured profiles exclude login operations. Native configured profiles also exclude node and Luna forwarding operations.
+**Top-level `:mode` records intent only.** It does not restrict operations. Use controller account permissions to enforce access. The only intents are `:read` and `:write`.
 
 Use a trusted standalone Lisp process for native authentication. Edit `~/.config/trixd/lab/trixd.ini` privately. Replace the example values with the exact DNS name on the controller certificate, absolute paths to the CA and [snapshot](#contract-and-tests), and your account details. The file contains the password in plaintext.
 
@@ -92,7 +92,7 @@ ROLE=reader
 
 Enter the password literally after `PASSWORD=`. Spaces and quotes count as part of it. The default port is 7070. Port 7071 is excluded. Match the account's identity by overriding `ROLE=reader`, `SOURCE=local`, `ISSUER=trixd` and `ROOTUS=false` as needed.
 
-In Lisp, replace `record-event` from [Use the library](#use-the-library) with your site's audit function. Check for profile `lab`, authentication `:native` and the three allowed operations before connecting:
+In Lisp, replace `record-event` from [Use the library](#use-the-library) with your site's audit function. Check for profile `lab` and authentication `:native` before connecting:
 
 ```lisp
 (defparameter *profiles*
@@ -110,6 +110,8 @@ Status is offline. Sign in and check the returned identity before requesting up 
 ```
 
 The first protected call can sign in automatically. After logout, expiry or `:re-login-required`, call `profile-login` explicitly. To rotate credentials, replace the INI atomically and call `(trixd:reload-settings *profiles*)` on the open registry. Reload validates `trixd.sexp` only. On success, sign in again to check the new INI. On validation failure the previous settings still apply.
+
+An explicit native authentication call for the configured identity replaces the profile session after identity verification. Calls for another identity or node are sent separately; their tokens are neither returned nor adopted by the profile. Native INI profiles configure a user identity, not a node identity.
 
 ## Direct HTTPS
 
@@ -180,7 +182,7 @@ For profile selection in Autolith, put the following data in `trixd.sexp` beside
 ```lisp
 (:auth (:mode :broker :default-profile "lab")
  :mode :read
- :profiles ((:lab :allow ("whoami" "plugins" "tasks"))))
+ :profiles ((:lab)))
 ```
 
 In `init.lisp`, after the local checkout declaration above and before activating the Lode, load the broker adapter and configure the Lode. This example defines `record-event` to write audit events to the trace stream. Replace it with your site's trusted audit callback if appropriate:
@@ -198,14 +200,13 @@ In `init.lisp`, after the local checkout declaration above and before activating
 
 For native authentication, use only an Autolith process you trust with the account password and token. Use the [native settings](#configured-profiles) in the Lode's `trixd.sexp` instead, keep the INI in `~/.config/trixd/lab/` and omit the broker callback.
 
-Restart Autolith. Enter `(trixd-status)` to check the profile, intent and allowed operations offline. Select with `(trixd-profile :lab)` and set intent with `(trixd-mode :read)` or `(trixd-mode :write)`. After `(trixd-reload)`, reset a previous selection with `(trixd-profile :reset)`. For native sessions, use `(trixd-login :lab)` and `(trixd-logout :lab)`.
+Restart Autolith. Enter `(trixd-status)` to check the profile and intent offline. Select with `(trixd-profile :lab)` and set intent with `(trixd-mode :read)` or `(trixd-mode :write)`. After `(trixd-reload)`, reset a previous selection with `(trixd-profile :reset)`. For native sessions, use `(trixd-login :lab)` and `(trixd-logout :lab)`.
 
 For configured tool calls, including help, pass `profile` and the selection `ticket` from the current conversation context. Tickets are transferable between conversations. Ask Autolith to check `whoami` with `trixd.auth` before listing `tasks` with `trixd.system`. Supply `args` as a JSON **string**, for example `{"limit":10}`. Check `error` for failures. Autolith limits displayed tool results to 8000 characters and may provide a context URI for the full result.
 
 ## Operation and session limits
 
-- With `make-client`, pass `:allow` to replace the default list of `auth-token`, `whoami`, `health`, `version` and `plugins`. Include `auth-token` for password login. With `make-broker-client`, the default list is empty.
-- Use Lisp keywords for arguments, replacing underscores with hyphens. Use vectors for arrays and `trixd:object` for JSON objects. With a client that permits `tasks`, `(trixd:tasks client :limit 10)` is equivalent to `(trixd:invoke client "tasks" (trixd:object "limit" 10))`. For dynamic calls, nest request body fields under `"body"`.
+- Use Lisp keywords for arguments, replacing underscores with hyphens. Use vectors for arrays and `trixd:object` for JSON objects. `(trixd:tasks client :limit 10)` is equivalent to `(trixd:invoke client "tasks" (trixd:object "limit" 10))`. For dynamic calls, nest request body fields under `"body"`.
 - Handle `trixd:client-error` with `trixd:error-kind` and `trixd:http-status`. After a timeout, audit failure or lost response, check the actual cluster state before retrying a write.
 - Native logout discards the local session. Revoke tokens separately at the controller. Disable dumps and request tracing. Save Lisp images only from a fresh process that has never handled credentials.
 

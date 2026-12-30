@@ -19,7 +19,7 @@
        (unwind-protect
             (progn
               (with-open-file (out trixd-lode:*settings-path* :direction :output :if-exists :error)
-                (write-string "(:auth (:mode :broker :default-profile \"test\") :mode :write :profiles ((:test :allow (\"luna-forward-post\"))))" out))
+               (write-string "(:auth (:mode :broker :default-profile \"test\") :mode :write :profiles ((:test)))" out))
               (sb-posix:chmod trixd-lode:*settings-path* #o600)
               (let* ((run (autolith::lode-activate "trixd" :registry *registry*))
                      (configuration (autolith::configuration-create :data-root dir :cache-root dir :durable-p nil :defer-provider-validation-p t))

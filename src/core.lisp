@@ -6,7 +6,7 @@
            #:profile-login #:profile-logout #:profile-invoke
            #:broker-authentication-not-implemented #:broker-adapter
            #:invalid-ini #:invalid-ini-line
-           #:invoke #:operations #:describe-operation #:allowed-p
+           #:invoke #:operations #:describe-operation
            #:check-contract #:client-error #:error-kind #:http-status
            #:decode #:encode #:object))
 (in-package #:cl-trixd-client)

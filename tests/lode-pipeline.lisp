@@ -137,7 +137,7 @@
     (unwind-protect
          (progn
            (with-open-file (out trixd-lode:*settings-path* :direction :output :if-exists :error)
-             (write-string "(:auth (:mode :broker :default-profile \"lab\") :mode :write :profiles ((:lab :allow (\"put-user\"))))" out))
+            (write-string "(:auth (:mode :broker :default-profile \"lab\") :mode :write :profiles ((:lab)))" out))
            (sb-posix:chmod trixd-lode:*settings-path* #o600)
            (let* ((run (autolith::lode-activate "trixd" :registry *registry*))
                   (configuration (autolith::configuration-create :data-root dir :cache-root dir

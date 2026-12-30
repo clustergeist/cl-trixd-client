@@ -14,7 +14,7 @@
 (defun open-native (registry profile)
   (let ((audit (registry-audit registry)) (name (profile-name profile)))
     (read-native-client
-     (profile-directory profile) (profile-allow profile)
+     (profile-directory profile)
      (lambda (event)
        (setf (gethash "controller" event) (field event "profile")
              (gethash "profile" event) (copy-seq name))
@@ -42,13 +42,26 @@
     (retire-profile (native-profile registry profile generation) :logged-out)
     nil))
 
+(defun explicit-sign-in (registry profile op arguments)
+  ;; A different identity may be requested, but never becomes this profile's session.
+  (multiple-value-bind (client password) (open-native registry profile)
+    (unwind-protect
+         (let ((matching (matching-sign-in-p client op arguments)))
+           (when matching (retire-profile profile :re-login-required))
+           (let ((result (invoke client (endpoint-name op) arguments)))
+             (when matching
+               (setf (profile-client profile) client (profile-state profile) :active))
+             result))
+      (fill password #\Null)
+      (unless (eq client (profile-client profile)) (logout client)))))
+
 (defun public-call (registry profile name arguments)
   ;; Use a tokenless client even on an active profile. In particular a failed
   ;; public request must never discard a protected session's token.
   (let ((active (profile-client profile)))
     (if active
         (invoke (%client :profile (client-profile active) :audit (client-audit active)
-                         :identity (client-identity active) :allowed (profile-allow profile)
+                         :identity (client-identity active)
                          :transport (client-transport active)) name arguments)
         (multiple-value-bind (client password) (open-native registry profile)
           (fill password #\Null)
@@ -65,19 +78,21 @@
       (unless (client-token client) (retire-profile profile :re-login-required)))))
 
 (defun profile-invoke (registry operation &key profile generation (arguments (object)) body-secrets)
-  "Authorize and execute one configured operation. GENERATION pins a prior status lookup."
+  "Execute one configured operation. GENERATION pins a prior status lookup."
   (sb-thread:with-mutex ((registry-gate registry))
     (let* ((selected (admitted-profile registry profile generation))
-           (name (or (find operation (profile-allow selected) :test #'equal) (fail :denied)))
+           (name operation)
            (op (lookup name))
            (broker-p (eq :broker (settings-auth (active-settings registry))))
-           (args (if broker-p (decode (encode arguments)) (safe-data arguments t))))
+           (args (decode (encode arguments))))
       (when (and body-secrets (not broker-p)) (invalid))
       (request-parts op args body-secrets)
       (cond (broker-p
              (invoke (make-broker-client (profile-name selected) (registry-broker registry)
-                                         :audit (registry-audit registry) :allow (profile-allow selected))
+                                         :audit (registry-audit registry))
                      name args body-secrets))
+          ((member name '("auth-token" "auth-node") :test #'equal)
+           (explicit-sign-in registry selected op args))
             ((equal "public" (endpoint-access op)) (public-call registry selected name args))
             (t (let ((result (protected-call registry selected name args)))
                  (if (equal name "plugins") (check-result op result args t) result)))))))

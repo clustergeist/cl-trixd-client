@@ -76,9 +76,9 @@
          (user (make-client :controller "fixture" :principal (field who "principal") :role (field who "role")
                             :issuer (field who "issuer") :source (field who "source") :kind (field who "kind")
                             :rootus (eq yason:true (field who "rootus")) :transport #'identity
-                            :contract file :allow :all :audit #'identity))
+                             :contract file :audit #'identity))
          (node (make-client :controller "fixture" :principal "node001" :kind "node" :transport #'identity
-                            :contract file :allow :all :audit #'identity)))
+                            :contract file :audit #'identity)))
     (loop for path being the hash-keys of (field spec "paths") using (hash-value methods) do
       (loop for verb being the hash-keys of methods using (hash-value op) do
         (handler-case (exercise-endpoint user node path verb op)
@@ -96,20 +96,20 @@
              (login (client) (auth-token client :username "tester" :password (symbol-name (gensym))))
              (drain (client) (slurm-drain client :names #("n1") :reason "maintenance")))
       (let ((client (make-client :controller "fixture" :contract file :principal "tester"
-                                 :allow '("auth-token" "slurm-drain") :transport #'send
+                                 :transport #'send
                                  :audit (lambda (event) (push event events)))))
         (expect-error :authentication (drain client))
         (login client)
         (drain client)
-        (expect-error :denied (slurm-resume client :names #("n1")))
+        (slurm-resume client :names #("n1"))
         (setf who (fixture-identity "other"))
         (expect-error :unexpected-authority (drain client))
         (expect-error :authentication (drain client))
-        (assert (= 1 writes))
+        (assert (= 2 writes))
         (setf who (fixture-identity) status 504)
         (login client)
         (expect-error :timeout (drain client))
-        (assert (= 2 writes))
+        (assert (= 3 writes))
         (assert (equal "timeout" (field (first events) "outcome")))
         (assert (not (search "maintenance" (encode (coerce events 'vector)))))
         (login client)
@@ -120,7 +120,7 @@
             (assert (= status (http-status condition)))))
         ;; The 401 reached the transport after the 403. No further call may reuse the token.
         (expect-error :authentication (drain client))
-        (assert (and (null (client-token client)) (= 4 writes)))
+        (assert (and (null (client-token client)) (= 5 writes)))
         (login client)
         (logout client)
         (expect-error :authentication (drain client))
@@ -128,11 +128,35 @@
         (expect-error :expired (login client))
         (assert (null (client-token client)))))))
 
+(defun test-mismatched-sign-in (file)
+  (let ((jwt (fixture-token)) (node-jwt (fixture-token 1200)) (node-status 201) (node-calls 0))
+    (flet ((send (method path &key token body)
+             (declare (ignore method body))
+             (cond ((equal path "/api/v1/auth/token") (values 201 (encode (object "token" jwt))))
+                   ((equal path "/api/v1/auth/node/node1")
+                    (assert (null token))
+                    (incf node-calls)
+                    (values node-status (encode (object "token" node-jwt))))
+                   ((equal path "/api/v1/auth/whoami")
+                    (assert (equal token jwt))
+                    (values 200 (encode (fixture-identity))))
+                   (t (error "Unexpected request")))))
+      (let ((client (make-client :controller "fixture" :contract file :principal "tester"
+                                 :transport #'send :audit #'identity)))
+        (auth-token client :username "tester" :password "secret")
+        (let ((result (auth-node client :node "node1" :password "node-secret")))
+          (assert (not (search node-jwt (encode result)))))
+        (assert (equal jwt (client-token client)))
+        (setf node-status 401)
+        (expect-error :authentication (auth-node client :node "node1" :password "node-secret"))
+        (assert (= 2 node-calls))
+        (assert (equal jwt (client-token client)))
+        (whoami client)))))
 (defun test-clock-rollback (file)
   (let* ((wall (get-universal-time)) (elapsed 0) (jwt (fixture-token)) (requests 0)
          (*wall-clock* (lambda () wall)) (*elapsed-clock* (lambda () elapsed))
          (client (make-client :controller "fixture" :contract file :principal "tester"
-                              :lifetime 100 :allow '("auth-token" "whoami") :audit #'identity
+                              :lifetime 100 :audit #'identity
                               :transport (lambda (method path &key token body)
                                            (declare (ignore method token body))
                                            (incf requests)
@@ -188,10 +212,7 @@
                    (t (object "tasks" #() "partial" yason:true "password" "unsafe"
                               "warnings" #("gap" "Bearer unsafe"))))))
       (expect-error :invalid-profile (make-broker-client "east" #'call))
-      (expect-error :invalid-profile (make-broker-client "east" #'call :audit #'identity :allow '("auth-node")))
-      (let ((client (make-broker-client "east" #'call :audit (lambda (event) (push event events))
-                                       :allow '("tasks" "health" "plugins" "put-user" "luna-forward-post"
-                                                "slurm-drain" "directory-create-group"))))
+      (let ((client (make-broker-client "east" #'call :audit (lambda (event) (push event events)))))
         (dolist (path '("" ".." "a/./b" "a//b" "x?route" "a/../b" "x%2f"))
           (expect-error :invalid-arguments (luna-forward-post client :rest path)))
         (expect-error :invalid-arguments (tasks client :limit 1001))
@@ -205,7 +226,7 @@
         (assert (equal "unsafe" (field (aref (field (plugins client) "plugins") 0) "extra")))
         (expect-error :transport (health client))
         (assert (= 3 calls)))
-      (let ((bad (make-broker-client "east" #'call :audit (lambda (event) (error "~A" event)) :allow '("tasks"))))
+      (let ((bad (make-broker-client "east" #'call :audit (lambda (event) (error "~A" event)))))
         (expect-error :audit-failure (tasks bad)))))
   (multiple-value-bind (path body)
       (request-parts (lookup "luna-forward-post")
@@ -220,9 +241,7 @@
                            (declare (ignore profile))
                            (push args calls)
                            (if (equal name "tasks") #(1 2) (object)))
-                  :audit #'identity
-                  :allow '("tasks" "bulk" "slurm-preview" "directory-create-user"
-                           "prometheus-list-hw-rules" "ha-gate-status"))))
+                  :audit #'identity)))
     (expect-error :invalid-arguments (slurm-preview client :mode (format nil "save~%") :stamp (object)))
     (expect-error :invalid-arguments (directory-create-user client :username (format nil "alice~%")))
     (dolist (bad (list "not-an-object" (object "event" 1) (object "payload" #())))
@@ -254,7 +273,7 @@
                            (assert (eq :null (field arguments "body" "password")))
                            (setf (gethash "password" (field arguments "body")) "changed")
                            (values (object "password" "[redacted]" "other" "ok") t 201))
-                  :allow '("put-user") :audit #'identity)))
+                  :audit #'identity)))
     (multiple-value-bind (result filtered status) (invoke client "put-user" args refs)
       (assert filtered)
       (assert (= 201 status))
@@ -277,7 +296,7 @@
          (client (make-broker-client
                   "east" (lambda (&rest ignored) (declare (ignore ignored))
                            (incf calls) (object))
-                  :allow '("bulk") :audit #'identity)))
+                  :audit #'identity)))
     (expect-error :invalid-arguments
       (invoke client "bulk" args '(("/changes/0/event" . "fixture"))))
     (assert (zerop calls))
@@ -294,15 +313,15 @@
                (assert (eql status (http-status condition))))))
       (check (make-broker-client "east"
                (lambda (&rest ignored) (declare (ignore ignored)) (incf calls) (values (object) nil 201))
-               :allow '("put-user") :audit (lambda (event) (declare (ignore event)) (error "audit")))
+               :audit (lambda (event) (declare (ignore event)) (error "audit")))
              :broker-ambiguous-write 201)
       (check (make-broker-client "east"
                (lambda (&rest ignored) (declare (ignore ignored)) (incf calls) (fail :broker-ambiguous-write 502))
-               :allow '("put-user") :audit (lambda (event) (declare (ignore event)) (error "audit")))
+               :audit (lambda (event) (declare (ignore event)) (error "audit")))
              :broker-ambiguous-write 502)
       (check (make-broker-client "east"
                (lambda (&rest ignored) (declare (ignore ignored)) (incf calls) (values (list :not-json) nil 200))
-               :allow '("put-user") :audit #'identity)
+               :audit #'identity)
              :broker-ambiguous-write 200)
       (assert (= calls 3)))))
 (defun run-tests ()
@@ -314,7 +333,8 @@
     (test-profiles file)
     (test-configured-sessions file)
     (test-session file)
-    (test-clock-rollback file))
+    (test-clock-rollback file)
+    (test-mismatched-sign-in file))
   (test-requests)
   (test-contract-edges)
   (test-broker-secrets)

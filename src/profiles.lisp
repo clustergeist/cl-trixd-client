@@ -4,7 +4,7 @@
   (:default-initargs :kind :broker-authentication-not-implemented))
 
 (defstruct (profile (:conc-name profile-) (:copier nil))
-  name allow directory client (state :never-authenticated))
+  name directory client (state :never-authenticated))
 
 (defstruct settings auth mode default profiles)
 
@@ -30,7 +30,7 @@
                                    do (write-char (take) out)))))
                  (unless (<= 1 (length name) 64) (bad-settings))
                  (or (find name '(:auth :mode :native :broker :default-profile :profiles
-                                  :read :write :allow :directory) :test #'string-equal)
+                                   :read :write :directory) :test #'string-equal)
                      (make-symbol (string-upcase name)))))
              (quoted ()
                (with-output-to-string (out)
@@ -73,18 +73,9 @@
     (uiop:ensure-directory-pathname path)))
 
 (defun parse-profile (name options auth)
-  (check-fields options (if (eq auth :native) '(:allow :directory) '(:allow)))
-  (let ((allow (getf options :allow '("whoami" "health" "version" "plugins"))))
-    (unless (and (listp allow) (<= (length allow) (length *operations*))
-                 (every #'stringp allow) (= (length allow) (length (remove-duplicates allow :test #'equal))))
-      (bad-settings))
-    (dolist (op allow)
-      (when (or (member op '("auth-token" "auth-node") :test #'equal)
-                (and (eq auth :native)
-                     (member (endpoint-access (lookup op)) '("node" "forward") :test #'equal)))
-        (bad-settings)))
-    (make-profile :name name :allow allow
-                  :directory (when (eq auth :native) (native-directory name options)))))
+  (check-fields options (if (eq auth :native) '(:directory) nil))
+  (make-profile :name name
+                :directory (when (eq auth :native) (native-directory name options))))
 
 (defun parse-settings (text)
   (let ((form (settings-form text)))
@@ -165,14 +156,13 @@
         (error condition)))))
 
 (defun profile-status (registry &key profile)
-  "Return a detached policy and session summary without opening the profile."
+  "Return a detached configuration and session summary without opening the profile."
   (sb-thread:with-mutex ((registry-gate registry))
     (let ((settings (active-settings registry)) (selected (resolve-profile registry profile)))
       (expire-profile selected)
       (list :profile (copy-seq (profile-name selected))
             :profiles (sort (loop for name being the hash-keys of (settings-profiles settings)
                                   collect (copy-seq name)) #'string<)
-            :allow (mapcar #'copy-seq (profile-allow selected))
             :auth (settings-auth settings) :mode (settings-mode settings)
             :generation (registry-generation registry)
             :state (if (eq :broker (settings-auth settings)) :broker (profile-state selected))))))

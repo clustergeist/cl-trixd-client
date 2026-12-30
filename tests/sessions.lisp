@@ -1,6 +1,6 @@
 (in-package #:cl-trixd-client)
 
-(defstruct test-account directory principal password jwt)
+(defstruct test-account directory principal password jwt node-jwt)
 
 (defun write-test-ini (account port ca contract)
   (let* ((dir (test-account-directory account))
@@ -23,15 +23,22 @@
   ;; Each step permits exactly one request, including preflight whoami calls.
   (let* ((jwt (test-account-jwt account))
          (user (test-account-principal account))
-         (login (member step '(:login :failed-login)))
-         (body (when login (encode (object "username" user "password" (test-account-password account))))))
+         (login (member step '(:login :failed-login :node-login :node-failed)))
+         (body (case step
+                 ((:login :failed-login) (encode (object "username" user "password" (test-account-password account))))
+                 ((:node-login :node-failed) (encode (object "password" "node-secret")))
+                 (:forward (encode (object "password" "forward-secret" "token" "forward-token")))
+                 (:resume-forbidden (encode (object "names" #("n1")))))))
     (flet ((reply (headers)
              (assert (uiop:string-prefix-p
                       (ecase step
-                        ((:login :failed-login) "POST /api/v1/auth/token ")
-                        ((:identity :mismatch) "GET /api/v1/auth/whoami ")
-                        (:health "GET /api/v1/system/health ")
-                        ((:plugins :unauthorized :forbidden) "GET /api/v1/system/plugins "))
+                       ((:login :failed-login) "POST /api/v1/auth/token ")
+                       ((:node-login :node-failed) "POST /api/v1/auth/node/node1 ")
+                       ((:identity :mismatch) "GET /api/v1/auth/whoami ")
+                       (:health "GET /api/v1/system/health ")
+                       (:forward "POST /api/v1/luna/test ")
+                       (:resume-forbidden "POST /api/v1/slurm/nodes/actions/resume ")
+                       ((:plugins :unauthorized :forbidden) "GET /api/v1/system/plugins "))
                       headers))
              (if (or login (eq step :health))
                  (assert (not (search "Authorization:" headers :test #'char-equal)))
@@ -39,13 +46,15 @@
              (when barrier (funcall barrier))
              (ecase step
                (:login (session-reply 201 (object "token" jwt)))
+               (:node-login (session-reply 201 (object "token" (test-account-node-jwt account))))
                (:identity (session-reply 200 (fixture-identity user)))
                (:mismatch (session-reply 200 (fixture-identity "different")))
                (:health (session-reply 200 (object "status" "ok")))
                (:plugins (session-reply 200 (object "plugins" (vector (object "name" "a" "state" "loaded"
                                                                             "private" "ignored")))))
-               ((:failed-login :unauthorized) (session-reply 401 (object "detail" jwt)))
-               (:forbidden (session-reply 403 (object))))))
+               ((:failed-login :node-failed :unauthorized) (session-reply 401 (object "detail" jwt)))
+               (:forward (session-reply 200 (object "ok" yason:true)))
+               ((:forbidden :resume-forbidden) (session-reply 403 (object))))))
       (let ((wire (serve-once listener certificate (unless (eq step :tls) #'reply) body)))
         (if (eq step :tls) (eq wire :rejected) (stringp wire))))))
 
@@ -79,7 +88,8 @@
          (port (usocket:get-local-port listener))
          (settings (merge-pathnames "trixd.sexp" dir))
          (one (make-test-account :directory (merge-pathnames "one/" dir) :principal "alice"
-                                 :password (format nil " ~A=#; " (gensym)) :jwt (fixture-token)))
+                                 :password (format nil " ~A=#; " (gensym)) :jwt (fixture-token)
+                                 :node-jwt (fixture-token 1200)))
          (two (make-test-account :directory (merge-pathnames "two/" dir) :principal "bob"
                                  :password (symbol-name (gensym)) :jwt (fixture-token 900)))
          (ini (write-test-ini one port (first certificate) contract))
@@ -111,7 +121,6 @@
                (without-file-open (other)
                  (setf registry (load-settings settings :audit (lambda (event) (push event events))))
                  (assert (eq :never-authenticated (state)))
-                 (expect-error :denied (profile-invoke registry "tasks"))
                  (expect-error :invalid-arguments (profile-invoke registry "plugins" :arguments (object "x" 1)))))
              (exchange '(:health) #'health)
              (assert (eq :never-authenticated (state)))
@@ -122,6 +131,34 @@
              (assert (eq :active (state)))
              (assert (eq :never-authenticated (state "two")))
              (assert (equal "one" (field (first events) "profile")))
+             ;; Explicit matching user login replaces the session; a node login
+             ;; reaches the server on a separate client and must not replace it.
+             (let* ((before (profile-client (resolve-profile registry "one")))
+                    (result (exchange '(:login :identity)
+                                      (lambda () (profile-invoke registry "auth-token"
+                                        :arguments (object "body" (object "username" "alice"
+                                                                         "password" (test-account-password one))))))))
+               (assert (not (search (test-account-jwt one) (encode result))))
+               (assert (not (eq before (profile-client (resolve-profile registry "one")))))
+               (let ((active (profile-client (resolve-profile registry "one"))))
+                 (let ((node-result (exchange '(:node-login)
+                                               (lambda () (profile-invoke registry "auth-node"
+                                                 :arguments (object "node" "node1" "body" (object "password" "node-secret")))))))
+                  (assert (not (search (test-account-node-jwt one) (encode node-result)))))
+                (expect-error :authentication
+                  (exchange '(:node-failed)
+                            (lambda () (profile-invoke registry "auth-node"
+                              :arguments (object "node" "node1" "body" (object "password" "node-secret"))))))
+                (assert (eq active (profile-client (resolve-profile registry "one"))))
+                (assert (equal (test-account-jwt one) (client-token active)))))
+             (exchange '(:identity :forward)
+                       (lambda () (profile-invoke registry "luna-forward-post"
+                         :arguments (object "rest" "test" "body" (object "password" "forward-secret" "token" "forward-token")))))
+             (expect-error :denied
+               (exchange '(:identity :resume-forbidden)
+                         (lambda () (profile-invoke registry "slurm-resume"
+                           :arguments (object "body" (object "names" #("n1")))))))
+             (assert (eq :active (state)))
              (let ((result (test-session-exchange registry listener certificate two '(:login :identity :identity)
                                                   (lambda () (profile-invoke registry "whoami" :profile "two")))))
                (assert (equal "bob" (field result "principal")))

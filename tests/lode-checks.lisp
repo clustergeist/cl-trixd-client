@@ -14,9 +14,10 @@
          (run (family name &optional (args "{}"))
            (argo:json-decode (call-tool family "operation" name "profile" "lab" "args" args))))
     (trixd-lode:register-profile "lab"
-      (trixd:make-broker-client "east" #'call :audit #'identity :allow '("tasks" "health" "slurm-resume")))
-    (assert (equal '("slurm-resume")
-                   (coerce (argo:json-decode (call-tool "slurm" "profile" "lab" "help" t)) 'list)))
+      (trixd:make-broker-client "east" #'call :audit #'identity))
+    (assert (member "slurm-resume"
+                    (coerce (argo:json-decode (call-tool "slurm" "profile" "lab" "help" t)) 'list)
+                    :test #'equal))
     (assert (gethash "error" (run "auth" "auth-token")))
     (assert (gethash "error" (run "system" "slurm-resume")))
     (assert (gethash "error" (run "system" "tasks" "{\"limit\":0}")))

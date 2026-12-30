@@ -41,8 +41,10 @@ Use the actual broker profile name in both `:default-profile` and `:profiles`. F
 ```lisp
 (:auth (:mode :broker :default-profile "production")
  :mode :read
- :profiles ((:production :allow ("whoami" "health" "plugins"))))
+ :profiles ((:production)))
 ```
+
+`:mode` records intent only. Controller account permissions control access to operations.
 
 Use a trusted audit callback such as the [example](README.md#use-the-library):
 
@@ -72,13 +74,12 @@ After legacy Lode activation, pass your adapter function and audit sink to a reg
 ```lisp
 (defun register-east (call audit)
   (trixd-lode:register-profile
-   "east" (trixd:make-broker-client "production" call :audit audit
-                                    :allow '("whoami" "plugins" "health" "tasks"))))
+   "east" (trixd:make-broker-client "production" call :audit audit)))
 ```
 
 Here `east` is the Autolith profile and `production` is the broker profile. For `(trixd:tasks client :limit 10)` the callback receives `"production"`, `"tasks"` and a hash table with `"limit"` set to `10`.
 
-The local allowlist defaults to empty and cannot include `auth-token` or `auth-node`. Configure allowed operations and write intent for your use. The broker authenticates the local peer and keeps its credentials, but its response filters do not authorize operations. Use controller account permissions and protect access to the unlocked broker profile.
+The broker authenticates the local peer and keeps its credentials, but its response filters do not authorize operations. Use controller account permissions and protect access to the unlocked broker profile.
 
 ## Request body secrets
 
@@ -91,9 +92,9 @@ Configure broker response filters for your deployed controller and plugins. The 
 ## Direct sessions
 
 1. Use an absolute CA file path and an exact DNS subject alternative name. Connect to the controller's HTTPS port (default 7070, excluding 7071). Each request uses a fresh connection with proxies and redirects disabled. Allow 10 seconds for connection and 30 seconds total per HTTP exchange. JSON bodies are limited to 8 MiB.
-2. Configure `:principal`, `:kind` (default `"user"`), `:source` (`"local"`), `:issuer` (`"trixd"`), `:role` (`"reader"`) and `:rootus` (`nil`) to match the account. Pass explicit operation names to `:allow`, or `:all` for a trusted caller with separate authorization.
+2. Configure `:principal`, `:kind` (default `"user"`), `:source` (`"local"`), `:issuer` (`"trixd"`), `:role` (`"reader"`) and `:rootus` (`nil`) to match the account. Use controller account permissions to restrict access.
 3. Call `trixd:auth-token` with `:username` and `:password`. Inspect the verified identity returned by the call. The client checks `whoami` after login and before protected user requests. Public requests omit the bearer token.
-4. For a node, use `:kind "node"`, the node name as principal, and an allowlist including `auth-node`. Call `trixd:auth-node` with `:node` and the required site proof (`:tpm-sha256` or `:username` and `:password`). The node cannot call user `whoami`. Use its own name for `prometheus-import-hw-rules`.
+4. For a node, use `:kind "node"` and the node name as principal. Call `trixd:auth-node` with `:node` and the required site proof (`:tpm-sha256` or `:username` and `:password`). The node cannot call user `whoami`. Use its own name for `prometheus-import-hw-rules`.
 5. Set `:lifetime` in seconds (default 3600, minimum 31). The session deadline is the earlier of the local limit and JWT expiry, minus 30 seconds. Treat JWT expiry only as a time limit. The controller verifies the token. After expiry, sign in explicitly. Reconcile any outstanding write first.
 6. On lock or rotation call `trixd:logout` and discard the session. Local logout does not revoke a token at the controller. Protect the process from dumps, heap saves and request tracing.
 
