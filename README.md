@@ -173,21 +173,37 @@ Restart Autolith and enter `(lode.install :system "trixd")`. Ask Autolith to lis
 
 ### Broker integration
 
-Native profiles read passwords and hold bearer tokens in the Lisp process. To keep credentials outside Autolith, use the optional [Clustergeist Broker](https://github.com/clustergeist/clustergeist-broker) adapter. Install `clustergeist-broker/client` in the ASDF source registry, then [review and enroll the supplied trixd definition](BROKER.md#enroll-a-broker-profile). See [Configured broker](BROKER.md#configured-broker) for client settings. Alternatively supply a trusted callback as described in [Use the library](#use-the-library). For standalone Lisp pass it as `:broker` to `trixd:load-settings`.
+Native profiles read passwords and hold bearer tokens in the Lisp process. To keep them outside Autolith, install and start [Clustergeist Broker](https://github.com/clustergeist/clustergeist-broker) for the local login that runs Autolith. Use broker version `63fd8674` or a compatible later version, and start a new login session after installation to pick up socket access.
+
+Review `broker/trixd-v3.json` against your controller and installed plugins before enrolling. The definition filters selected response fields, not every possible secret. From this client checkout, replace `production` with your broker profile name and run the following at a trusted operator terminal:
+
+```sh
+sudo install -o root -g root -m 0600 broker/trixd-v3.json /etc/clustergeist-broker/production.json
+sudo clustergeist-brokerctl add production --definition /etc/clustergeist-broker/production.json
+sudo clustergeist-brokerctl unlock production --duration 10m
+sudo clustergeist-brokerctl status
+```
+
+At enrollment, enter the controller's bare HTTPS origin, account and optional CA path. Verify the displayed target and policy before entering the password. Keep the enrollment passphrase outside the client session. Confirm the profile is unlocked. Every process with the authorized UID and socket access can use it while unlocked. Run `sudo clustergeist-brokerctl lock production` when finished.
+
+See [broker integration](BROKER.md) for definition coverage, version upgrades, custom CAs, and standalone Lisp use. Use controller account permissions to restrict access.
 
 ### Configure the Lode
 
-For profile selection in Autolith, put the following data in `trixd.sexp` beside `init.lisp` (normally `~/.config/autolith/trixd.sexp`), using the [profile file permissions](#configured-profiles). For broker authentication, replace `lab` in both places with the actual broker profile name:
+Create `~/.config/autolith/trixd.sexp` beside `init.lisp` with the following contents. Use the [profile file permissions](#configured-profiles), and replace `production` in both places with the enrolled broker profile name:
 
 ```lisp
-(:auth (:mode :broker :default-profile "lab")
+(:auth (:mode :broker :default-profile "production")
  :mode :read
- :profiles ((:lab)))
+ :profiles ((:production)))
 ```
 
-In `init.lisp`, after the local checkout declaration above and before activating the Lode, load the broker adapter and configure the Lode. This example defines `record-event` to write audit events to the trace stream. Replace it with your site's trusted audit callback if appropriate:
+Set the file to mode 0600 or 0400 and ensure its directory and ancestors meet the [profile file requirements](#configured-profiles). `:mode` records intent only. It does not restrict operations.
+
+In `init.lisp`, after the local checkout declaration above and before activating the Lode, load the broker client's ASDF file and the adapter. Replace the path with the absolute path to your broker source checkout. If `clustergeist-broker/client` is already in your ASDF source registry, omit the `asdf:load-asd` form. This example writes audit events to the trace stream. Replace `record-event` with your site's trusted audit callback if appropriate:
 
 ```lisp
+(asdf:load-asd #P"/absolute/path/clustergeist-broker/clustergeist-broker.asd")
 (asdf:load-system "cl-trixd-client/broker")
 
 (defun record-event (event)
@@ -200,9 +216,9 @@ In `init.lisp`, after the local checkout declaration above and before activating
 
 For native authentication, use only an Autolith process you trust with the account password and token. Use the [native settings](#configured-profiles) in the Lode's `trixd.sexp` instead, keep the INI in `~/.config/trixd/lab/` and omit the broker callback.
 
-Restart Autolith. Enter `(trixd-status)` to check the profile and intent offline. Select with `(trixd-profile :lab)` and set intent with `(trixd-mode :read)` or `(trixd-mode :write)`. After `(trixd-reload)`, reset a previous selection with `(trixd-profile :reset)`. For native sessions, use `(trixd-login :lab)` and `(trixd-logout :lab)`.
+Restart Autolith. Enter `(trixd-status)` to check the profile and intent offline, then select the enrolled profile with `(trixd-profile :production)`. Set intent with `(trixd-mode :read)` or `(trixd-mode :write)`. After `(trixd-reload)`, reset a previous selection with `(trixd-profile :reset)`. For native sessions, use `(trixd-login :lab)` and `(trixd-logout :lab)`.
 
-For configured tool calls, including help, pass `profile` and the selection `ticket` from the current conversation context. Tickets are transferable between conversations. Ask Autolith to check `whoami` with `trixd.auth` before listing `tasks` with `trixd.system`. Supply `args` as a JSON **string**, for example `{"limit":10}`. Check `error` for failures. Autolith limits displayed tool results to 8000 characters and may provide a context URI for the full result.
+For configured tool calls, including help, pass `profile` and the selection `ticket` from the current conversation context. Tickets are transferable between conversations. Ask Autolith to check `whoami` with `trixd.auth` and verify the returned identity and account permissions before listing `tasks` with `trixd.system`. The adapter uses `/run/clustergeist-broker/broker.sock` by default. Supply `args` as a JSON **string**, for example `{"limit":10}`. Check `error` for failures. Autolith limits displayed tool results to 8000 characters and may provide a context URI for the full result.
 
 ## Operation and session limits
 
